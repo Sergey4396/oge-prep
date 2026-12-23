@@ -16,6 +16,7 @@ import {
 } from "@/components/icons";
 import {
   EXAM_INFO,
+  MAIN_EXAM,
   OBSHCHESTVO_QUESTIONS,
   OBSHCHESTVO_SECTIONS,
   SUBJECT,
@@ -23,6 +24,7 @@ import {
 import { useChecklistProgress } from "@/hooks/useChecklistProgress";
 import { useTestResults } from "@/hooks/useTestResults";
 import { ACCENTS } from "@/lib/accents";
+import { gradeForPoints } from "@/lib/exam";
 import { formatCount, formatDate } from "@/lib/format";
 import {
   getAllSectionStats,
@@ -36,8 +38,10 @@ function resultScoreLabel(result: ReturnType<typeof useTestResults>["results"][n
   if (result.kind === "exam") {
     const points = result.points ?? 0;
     const max = result.maxPoints ?? EXAM_INFO.maxPoints;
-    const grade =
-      typeof result.details?.grade === "number" ? (result.details.grade as number) : null;
+    // Оценку пересчитываем по актуальной шкале, а не берём из сохранённого снимка:
+    // так старые результаты остаются корректными, если шкала уточняется.
+    const selfAssessed = result.details?.selfAssessed === true;
+    const grade = selfAssessed ? gradeForPoints(MAIN_EXAM, points) : null;
     return `${points} из ${max} баллов${grade ? ` · оценка ${grade}` : " · часть 2 не проверена"}`;
   }
   return `${result.correct} из ${result.total}`;

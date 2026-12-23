@@ -32,6 +32,8 @@ for (const sec of sections) {
     itemIds.add(item.id);
     if (!item.title?.trim()) errors.push(`empty title ${item.id}`);
     if (!Array.isArray(item.summary) || item.summary.length === 0) errors.push(`empty summary ${item.id}`);
+    if (!item.hint?.trim()) errors.push(`item ${item.id}: no exam hint`);
+    if (!Array.isArray(item.terms) || item.terms.length === 0) errors.push(`item ${item.id}: no terms`);
     if (!item.id.startsWith(`${sec.code}.`)) errors.push(`item ${item.id} wrong section code ${sec.code}`);
   }
   console.log(`Section ${sec.code}: ${sec.slug} (${sec.items.length} items)`);
@@ -50,7 +52,7 @@ for (const q of questions) {
   const sec = sections.find((s) => s.slug === q.section);
   if (!sec) { errors.push(`question ${q.id}: unknown section ${q.section}`); continue; }
   if (!sec.items.some((i: any) => i.id === q.itemId)) errors.push(`question ${q.id}: item ${q.itemId} not in ${q.section}`);
-  if (!Array.isArray(q.options) || q.options.length < 2) errors.push(`question ${q.id}: bad options`);
+  if (!Array.isArray(q.options) || q.options.length !== 4) errors.push(`question ${q.id}: expected 4 options`);
   if (new Set(q.options).size !== q.options.length) errors.push(`question ${q.id}: duplicate options`);
   if (typeof q.correct !== "number" || q.correct < 0 || q.correct >= q.options.length) errors.push(`question ${q.id}: bad correct ${q.correct}`);
   if (!q.explanation?.trim()) errors.push(`question ${q.id}: no explanation`);

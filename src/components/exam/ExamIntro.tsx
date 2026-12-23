@@ -13,6 +13,7 @@ import {
 } from "@/components/icons";
 import type { ExamVariant } from "@/content/types";
 import type { TestResult } from "@/hooks/useTestResults";
+import { gradeForPoints } from "@/lib/exam";
 import { formatClock, formatDate } from "@/lib/format";
 import { primaryButtonClass, secondaryButtonClass } from "@/lib/styles";
 
@@ -44,8 +45,10 @@ export default function ExamIntro({
   const autoMax = autoTasks.reduce((sum, task) => sum + task.points, 0);
   const extendedMax = extendedTasks.reduce((sum, task) => sum + task.points, 0);
   const lastGrade =
-    lastExam && typeof lastExam.details?.grade === "number"
-      ? (lastExam.details.grade as number)
+    lastExam &&
+    lastExam.details?.selfAssessed === true &&
+    typeof lastExam.points === "number"
+      ? gradeForPoints(variant, lastExam.points)
       : null;
 
   return (
