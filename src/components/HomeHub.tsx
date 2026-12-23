@@ -175,10 +175,16 @@ export default function HomeHub() {
               предмету хранится отдельно.
             </p>
             <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-foreground/50">
-              <span>{SUBJECTS.length} предмета</span>
-              <span>{totalItems} пунктов чек-листов</span>
-              <span>{totalQuestions} тренировочных заданий</span>
-              <span>2 пробных экзамена</span>
+              <span>{formatCount(SUBJECTS.length, "предмет", "предмета", "предметов")}</span>
+              <span>
+                {formatCount(totalItems, "пункт", "пункта", "пунктов")} в чек-листах
+              </span>
+              <span>
+                {formatCount(totalQuestions, "тренировочное задание", "тренировочных задания", "тренировочных заданий")}
+              </span>
+              <span>
+                {formatCount(SUBJECTS.length, "пробный экзамен", "пробных экзамена", "пробных экзаменов")}
+              </span>
             </p>
           </div>
         </section>
