@@ -60,5 +60,5 @@ export const ISTORIYA_SUBJECT: SubjectConfig = {
   exams: ISTORIYA_EXAMS,
   mainExam: MAIN_EXAM,
   examInfo: ISTORIYA_EXAM_INFO,
-  cardNote: "История России и всеобщая история с древнейших времён до 1914 г.",
+  cardNote: "История России и всеобщая история с древнейших времён до 1914 г.: чек-лист, тренировка, даты и пробный экзамен.",
 };

@@ -7,6 +7,7 @@ import Brand from "@/components/Brand";
 import BrandMark from "@/components/BrandMark";
 import { useAuth } from "@/components/AuthProvider";
 import {
+  CalendarIcon,
   ExamIcon,
   HomeIcon,
   InfoIcon,
@@ -16,7 +17,7 @@ import {
 import { getSubject } from "@/content/subjects";
 import type { SubjectId } from "@/content/subject";
 
-export type NavKey = "overview" | "practice" | "exam" | "info";
+export type NavKey = "overview" | "practice" | "dates" | "exam" | "info";
 
 const NAV_DEFS: Array<{
   key: NavKey;
@@ -24,6 +25,8 @@ const NAV_DEFS: Array<{
   label: string;
   shortLabel: string;
   icon: typeof HomeIcon;
+  /** Показывать пункт только для указанного предмета. */
+  onlyFor?: SubjectId;
 }> = [
   { key: "overview", suffix: "", label: "Обзор", shortLabel: "Обзор", icon: HomeIcon },
   {
@@ -32,6 +35,14 @@ const NAV_DEFS: Array<{
     label: "Тренировка",
     shortLabel: "Тренировка",
     icon: TargetIcon,
+  },
+  {
+    key: "dates",
+    suffix: "daty/",
+    label: "Даты",
+    shortLabel: "Даты",
+    icon: CalendarIcon,
+    onlyFor: "istoriya",
   },
   {
     key: "exam",
@@ -79,7 +90,7 @@ export default function PageShell({
 
   const subject = subjectId ? getSubject(subjectId) : undefined;
   const navItems = subject
-    ? NAV_DEFS.map((item) => ({
+    ? NAV_DEFS.filter((item) => !item.onlyFor || item.onlyFor === subject.id).map((item) => ({
         ...item,
         href: `${subject.basePath}/${item.suffix}`,
       }))
@@ -103,7 +114,7 @@ export default function PageShell({
           {subject && (
             <nav
               aria-label="Разделы"
-              className="hidden items-center gap-1 rounded-full border border-foreground/10 bg-foreground/[0.02] p-1 lg:flex"
+              className="hidden items-center gap-0.5 rounded-full border border-foreground/10 bg-foreground/[0.02] p-1 lg:flex"
             >
               {navItems.map((item) => {
                 const isActive = item.key === active;
@@ -112,13 +123,13 @@ export default function PageShell({
                     key={item.key}
                     href={item.href}
                     aria-current={isActive ? "page" : undefined}
-                    className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${
+                    className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[13px] font-medium transition-colors ${
                       isActive
                         ? "bg-foreground text-background"
                         : "text-foreground/60 hover:bg-foreground/5 hover:text-foreground"
                     }`}
                   >
-                    <item.icon className="h-4 w-4" />
+                    <item.icon className="h-4 w-4 shrink-0" />
                     {item.label}
                   </Link>
                 );
@@ -193,7 +204,7 @@ export default function PageShell({
           className="fixed inset-x-0 bottom-0 z-40 border-t border-foreground/10 bg-background/92 backdrop-blur-md lg:hidden"
         >
           <div
-            className="grid grid-cols-4"
+            className={`grid ${navItems.length > 4 ? "grid-cols-5" : "grid-cols-4"}`}
             style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
           >
             {navItems.map((item) => {

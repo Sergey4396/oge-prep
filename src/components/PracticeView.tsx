@@ -7,6 +7,7 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
+  CalendarIcon,
   CheckIcon,
   ExamIcon,
   RefreshIcon,
@@ -279,8 +280,8 @@ export default function PracticeView({ subjectId }: { subjectId: SubjectId }) {
                 Смешанная тренировка
               </span>
               <span className="mt-1 block text-sm leading-relaxed text-background/70">
-                Задания из всех 8 разделов вперемешку — проверьте, как знания работают вне
-                одной темы.
+                Задания из всех {subject.sections.length} разделов вперемешку — проверьте, как
+                знания работают вне одной темы.
               </span>
               {loadedLastMixed(resultsLoaded, results) && (
                 <span className="mt-2 block text-xs text-background/60">
@@ -295,6 +296,31 @@ export default function PracticeView({ subjectId }: { subjectId: SubjectId }) {
               <ArrowRightIcon className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </span>
           </button>
+
+          {subject.id === "istoriya" && (
+            <Link
+              href={`${subject.basePath}/daty/`}
+              className="group mt-4 flex flex-col gap-4 rounded-3xl border border-rose-500/20 bg-rose-500/[0.05] px-5 py-5 transition-colors hover:border-rose-500/40 hover:bg-rose-500/[0.08] sm:flex-row sm:items-center sm:justify-between sm:px-6"
+            >
+              <span className="min-w-0">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                  <CalendarIcon className="h-3.5 w-3.5" />
+                  Отдельный тренажёр по хронологии
+                </span>
+                <span className="mt-1 block text-lg font-semibold tracking-tight">
+                  Тренировка по датам
+                </span>
+                <span className="mt-1 block text-sm leading-relaxed text-foreground/60">
+                  20 вопросов: выбрать дату по событию, событие по дате или пройти смешанный
+                  режим из всех разделов.
+                </span>
+              </span>
+              <span className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full border border-rose-500/25 bg-background px-5 py-2.5 text-sm font-medium text-rose-700 transition-transform group-hover:translate-x-0.5 dark:text-rose-300">
+                Перейти к датам
+                <ArrowRightIcon className="h-4 w-4" />
+              </span>
+            </Link>
+          )}
 
           <h2 className="mt-8 text-lg font-semibold tracking-tight">Тренировка по разделу</h2>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">

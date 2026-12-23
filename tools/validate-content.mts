@@ -129,10 +129,23 @@ for (const meta of subjects) {
       errors.push(`[${meta.id}] question ${q.id}: item ${q.itemId} not in ${q.section}`);
     }
     if (!Array.isArray(q.options) || q.options.length !== 4) errors.push(`[${meta.id}] question ${q.id}: expected 4 options`);
-    if (new Set(q.options).size !== q.options.length) errors.push(`[${meta.id}] question ${q.id}: duplicate options`);
+    if (new Set(q.options.map((o: string) => o.toLowerCase())).size !== q.options.length) errors.push(`[${meta.id}] question ${q.id}: duplicate options`);
     if (typeof q.correct !== "number" || q.correct < 0 || q.correct >= q.options.length) errors.push(`[${meta.id}] question ${q.id}: bad correct ${q.correct}`);
     if (!q.explanation?.trim()) errors.push(`[${meta.id}] question ${q.id}: no explanation`);
     if (!q.prompt?.trim()) errors.push(`[${meta.id}] question ${q.id}: no prompt`);
+    // Правильный ответ не должен повторяться в вопросе (например, год в вопросе и в ответе).
+    const correctOption = q.options[q.correct] ?? "";
+    const answerYears = correctOption.match(/\b(1[0-9]{3}|20[0-9]{2})\b/g) ?? [];
+    for (const year of answerYears) {
+      if (new RegExp(`(^|\\D)${year}(\\D|$)`).test(q.prompt)) {
+        errors.push(`[${meta.id}] question ${q.id}: prompt repeats year ${year} from the correct option`);
+      }
+    }
+    const norm = (value: string) => value.toLowerCase().replace(/[«»"'(),.:;!?–—-]/g, " ").replace(/\s+/g, " ").trim();
+    const correctNorm = norm(correctOption);
+    if (correctNorm.length >= 8 && norm(q.prompt).includes(correctNorm)) {
+      errors.push(`[${meta.id}] question ${q.id}: correct option is contained in prompt`);
+    }
     perSection[q.section] = (perSection[q.section] ?? 0) + 1;
   }
   for (const sec of sections) {
@@ -221,6 +234,51 @@ for (const meta of subjects) {
 
 if (totalItems < 139) errors.push(`total items ${totalItems} < 139`);
 if (totalQuestions < 150) errors.push(`total questions ${totalQuestions} < 150`);
+
+// Тренажёр по датам истории: уникальные даты и события, корректные ссылки на пункты.
+const dates: any[] = await load("istoriya/dates.ts");
+if (!Array.isArray(dates) || dates.length < 60) errors.push(`[istoriya] dates: expected at least 60 entries, got ${dates?.length}`);
+const dateIds = new Set<string>();
+const dateStrings = new Set<string>();
+const dateEvents = new Set<string>();
+const dateSections: Record<string, number> = {};
+const dateSectionFiles: Record<string, string> = {
+  "ot-rusi-k-rossii": "istoriya/sections/01-rus.ts",
+  "russia-v-xvi-xvii": "istoriya/sections/02-russia-xvi-xvii.ts",
+  "rossiyskaya-imperiya-xviii": "istoriya/sections/03-imperiya-xviii.ts",
+  "rossiyskaya-imperiya-xix-nachalo-xx": "istoriya/sections/04-imperiya-xix.ts",
+  "vseobshchaya-istoriya": "istoriya/sections/05-vseobshchaya-istoriya.ts",
+};
+const dateSectionsData = new Map<string, any>();
+for (const [slug, file] of Object.entries(dateSectionFiles)) dateSectionsData.set(slug, await load(file));
+for (const entry of dates ?? []) {
+  if (!entry.id?.trim()) errors.push(`[istoriya] date: empty id`);
+  if (dateIds.has(entry.id)) errors.push(`[istoriya] date: dup id ${entry.id}`);
+  dateIds.add(entry.id);
+  if (!entry.date?.trim()) errors.push(`[istoriya] date ${entry.id}: empty date`);
+  if (!entry.event?.trim()) errors.push(`[istoriya] date ${entry.id}: empty event`);
+  if (dateStrings.has(entry.date)) errors.push(`[istoriya] date ${entry.id}: duplicate date value «${entry.date}»`);
+  dateStrings.add(entry.date);
+  if (dateEvents.has(entry.event)) errors.push(`[istoriya] date ${entry.id}: duplicate event`);
+  dateEvents.add(entry.event);
+  const sec = dateSectionsData.get(entry.section);
+  if (!sec) {
+    errors.push(`[istoriya] date ${entry.id}: unknown section ${entry.section}`);
+    continue;
+  }
+  if (!sec.items.some((item: any) => item.id === entry.itemId)) {
+    errors.push(`[istoriya] date ${entry.id}: item ${entry.itemId} not in ${entry.section}`);
+  }
+  // В событии не должно быть года — иначе вопрос «Какая дата соответствует событию?» подсказывает ответ.
+  if (/\b(1[0-9]{3}|20[0-9]{2})\b/.test(entry.event)) {
+    errors.push(`[istoriya] date ${entry.id}: event contains a year: «${entry.event}»`);
+  }
+  dateSections[entry.section] = (dateSections[entry.section] ?? 0) + 1;
+}
+for (const slug of Object.keys(dateSectionFiles)) {
+  if ((dateSections[slug] ?? 0) < 5) errors.push(`[istoriya] dates: too few entries for section ${slug} (${dateSections[slug] ?? 0})`);
+}
+console.log(`[istoriya] даты: ${dates.length} записей; по разделам: ${JSON.stringify(dateSections)}`);
 
 if (errors.length) {
   console.error("ERRORS:\n" + errors.join("\n"));

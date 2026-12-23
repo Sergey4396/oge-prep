@@ -9,6 +9,7 @@ import SubjectTabs from "@/components/SubjectTabs";
 import {
   ArrowRightIcon,
   BookIcon,
+  CalendarIcon,
   ClockIcon,
   ExamIcon,
   InfoIcon,
@@ -16,6 +17,7 @@ import {
   TargetIcon,
 } from "@/components/icons";
 import { getSubject } from "@/content/subjects";
+import { ISTORIYA_DATES } from "@/content/istoriya/dates";
 import type { SubjectId } from "@/content/subject";
 import type { ExamVariant } from "@/content/types";
 import { useChecklistProgress } from "@/hooks/useChecklistProgress";
@@ -59,7 +61,8 @@ export default function Dashboard({ subjectId }: { subjectId: SubjectId }) {
   const totalQuestions = subject.questions.length;
   const practiceResults = results.filter((result) => result.kind === "practice");
   const examResults = results.filter((result) => result.kind === "exam");
-  const latestPractice = practiceResults[0];
+  const latestPractice = practiceResults.find((result) => result.scope !== "dates");
+  const latestDates = practiceResults.find((result) => result.scope === "dates");
   const latestExam = examResults[0];
   const bestExamPoints = examResults.reduce(
     (best, result) => Math.max(best, result.points ?? 0),
@@ -222,7 +225,11 @@ export default function Dashboard({ subjectId }: { subjectId: SubjectId }) {
         <h2 id="quick-start-title" className="text-xl font-semibold tracking-tight">
           С чего продолжить
         </h2>
-        <div className="mt-4 grid gap-3 md:grid-cols-3">
+        <div
+          className={`mt-4 grid gap-3 ${
+            subjectId === "istoriya" ? "md:grid-cols-2" : "md:grid-cols-3"
+          }`}
+        >
           <Link
             href={`${base}/trenirovka/`}
             className={`group flex flex-col p-5 transition-colors hover:border-indigo-500/35 hover:bg-indigo-500/[0.04] ${cardClass}`}
@@ -233,7 +240,7 @@ export default function Dashboard({ subjectId }: { subjectId: SubjectId }) {
             <h3 className="mt-4 text-base font-semibold">Тренировка по темам</h3>
             <p className="mt-1.5 text-sm leading-relaxed text-foreground/60">
               Короткие тесты по каждому разделу с мгновенной проверкой и разбором. Всего{" "}
-              {totalQuestions} заданий.
+              {formatCount(totalQuestions, "задание", "задания", "заданий")}.
             </p>
             <p className="mt-3 text-xs text-foreground/50">
               {resultsLoaded && latestPractice
@@ -244,6 +251,30 @@ export default function Dashboard({ subjectId }: { subjectId: SubjectId }) {
               Перейти к тренировке <ArrowRightIcon className="h-4 w-4" />
             </span>
           </Link>
+
+          {subjectId === "istoriya" && (
+            <Link
+              href={`${base}/daty/`}
+              className={`group flex flex-col p-5 transition-colors hover:border-rose-500/35 hover:bg-rose-500/[0.04] ${cardClass}`}
+            >
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/12 text-rose-600 dark:text-rose-300">
+                <CalendarIcon className="h-5 w-5" />
+              </span>
+              <h3 className="mt-4 text-base font-semibold">Тренировка по датам</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-foreground/60">
+                Отдельный тренажёр по хронологии: событие → дата, дата → событие или
+                смешанный режим.
+              </p>
+              <p className="mt-3 text-xs text-foreground/50">
+                {resultsLoaded && latestDates
+                  ? `Последний результат: ${latestDates.correct} из ${latestDates.total} · ${latestDates.title}`
+                  : `${formatCount(ISTORIYA_DATES.length, "дата", "даты", "дат")} из всех разделов курса`}
+              </p>
+              <span className="mt-auto inline-flex items-center gap-1 pt-4 text-sm font-medium text-rose-600 transition-transform group-hover:translate-x-0.5 dark:text-rose-300">
+                Начать тренировку по датам <ArrowRightIcon className="h-4 w-4" />
+              </span>
+            </Link>
+          )}
 
           <Link
             href={`${base}/ekzamen/`}

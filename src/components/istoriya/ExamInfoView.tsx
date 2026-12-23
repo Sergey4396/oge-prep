@@ -11,6 +11,7 @@ import {
   SparklesIcon,
 } from "@/components/icons";
 import { ISTORIYA_EXAM_INFO, ISTORIYA_SUBJECT, MAIN_EXAM } from "@/content/istoriya";
+import { formatCount } from "@/lib/format";
 import { sectionHrefFor } from "@/lib/progress";
 import { primaryButtonClass, secondaryButtonClass } from "@/lib/styles";
 
@@ -35,7 +36,7 @@ const TASK_TYPES = [
   },
   {
     numbers: "3, 5, 6, 8–12, 14–17",
-    kind: "Выбор одного ответа, соответствие тезисов и фактов, термин, имя, название, дата",
+    kind: "Выбор одного ответа, соответствие тезисов и фактов, термин, имя или название",
     points: "1 балл за задание",
     check: "Автоматически",
   },
@@ -126,7 +127,7 @@ export default function IstoriyaExamInfoView() {
             <p className="mt-2.5 text-2xl font-bold tabular-nums tracking-tight">
               {ISTORIYA_SUBJECT.sections.length}
             </p>
-            <p className="text-xs text-foreground/50">раздела кодификатора</p>
+            <p className="text-xs text-foreground/50">разделов кодификатора</p>
           </div>
         </div>
 
@@ -144,7 +145,8 @@ export default function IstoriyaExamInfoView() {
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-base font-semibold">Часть 1 · краткий ответ</h3>
                 <span className="rounded-full bg-indigo-500/12 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
-                  {ISTORIYA_EXAM_INFO.shortTasks} заданий · {ISTORIYA_EXAM_INFO.shortPoints} баллов
+                  {formatCount(ISTORIYA_EXAM_INFO.shortTasks, "задание", "задания", "заданий")} ·{" "}
+                  {formatCount(ISTORIYA_EXAM_INFO.shortPoints, "балл", "балла", "баллов")}
                 </span>
               </div>
               <p className="mt-2 text-sm leading-relaxed text-foreground/65">
@@ -163,8 +165,8 @@ export default function IstoriyaExamInfoView() {
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-base font-semibold">Часть 2 · развёрнутый ответ</h3>
                 <span className="rounded-full bg-violet-500/12 px-2.5 py-1 text-[11px] font-medium text-violet-700 dark:text-violet-300">
-                  {ISTORIYA_EXAM_INFO.extendedTasks} заданий · {ISTORIYA_EXAM_INFO.extendedPoints}{" "}
-                  баллов
+                  {formatCount(ISTORIYA_EXAM_INFO.extendedTasks, "задание", "задания", "заданий")} ·{" "}
+                  {formatCount(ISTORIYA_EXAM_INFO.extendedPoints, "балл", "балла", "баллов")}
                 </span>
               </div>
               <p className="mt-2 text-sm leading-relaxed text-foreground/65">
