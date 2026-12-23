@@ -14,7 +14,8 @@ import {
   ClockIcon,
   ExamIcon,
 } from "@/components/icons";
-import { MAIN_EXAM } from "@/content/obschestvo";
+import { getSubject } from "@/content/subjects";
+import type { SubjectId } from "@/content/subject";
 import type { ExamTask } from "@/content/types";
 import { useTestResults } from "@/hooks/useTestResults";
 import {
@@ -28,10 +29,8 @@ import {
 } from "@/lib/exam";
 import { formatClock } from "@/lib/format";
 import { newId } from "@/lib/ids";
+import { localKey } from "@/lib/subjectStorage";
 import { primaryButtonClass, secondaryButtonClass } from "@/lib/styles";
-
-const VARIANT = MAIN_EXAM;
-const DRAFT_KEY = "oge-app:exam-draft:v1";
 
 type ExamDraft = {
   variantId: string;
@@ -40,9 +39,9 @@ type ExamDraft = {
   currentNumber: number;
 };
 
-function readDraft(variantId: string): ExamDraft | null {
+function readDraft(variantId: string, draftKey: string): ExamDraft | null {
   try {
-    const raw = window.localStorage.getItem(DRAFT_KEY);
+    const raw = window.localStorage.getItem(draftKey);
     if (!raw) {
       return null;
     }
@@ -71,17 +70,17 @@ function readDraft(variantId: string): ExamDraft | null {
   }
 }
 
-function writeDraft(draft: ExamDraft): void {
+function writeDraft(draft: ExamDraft, draftKey: string): void {
   try {
-    window.localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    window.localStorage.setItem(draftKey, JSON.stringify(draft));
   } catch {
     // localStorage может быть недоступен — экзамен всё равно можно продолжить до перезагрузки.
   }
 }
 
-function clearDraft(): void {
+function clearDraft(draftKey: string): void {
   try {
-    window.localStorage.removeItem(DRAFT_KEY);
+    window.localStorage.removeItem(draftKey);
   } catch {
     // не страшно
   }
@@ -95,8 +94,12 @@ function taskTypeLabel(task: ExamTask): string {
       return "Установление соответствия";
     case "compare":
       return "Сравнение, сходство и различия";
+    case "multi":
+      return "Выбор нескольких ответов";
+    case "sequence":
+      return "Хронологическая последовательность";
     case "fill":
-      return "Пропуск в таблице";
+      return "Краткий ответ: слово или название";
     case "extended":
       return "Развёрнутый ответ";
   }
@@ -130,14 +133,17 @@ function buildDetails(
   };
 }
 
-export default function ExamView() {
-  const { results, addResult, updateResult } = useTestResults();
+export default function ExamView({ subjectId }: { subjectId: SubjectId }) {
+  const subject = getSubject(subjectId);
+  const variant = subject.mainExam;
+  const draftKey = localKey(subjectId, "exam-draft");
+  const { results, addResult, updateResult } = useTestResults(subjectId);
 
   const [phase, setPhase] = useState<"intro" | "running" | "results">("intro");
   const [answers, setAnswers] = useState<AnswersMap>({});
   const [currentNumber, setCurrentNumber] = useState(1);
   const [startedAt, setStartedAt] = useState<number | null>(null);
-  const [remaining, setRemaining] = useState(VARIANT.timeMinutes * 60);
+  const [remaining, setRemaining] = useState(variant.timeMinutes * 60);
   const [resultId, setResultId] = useState<string | null>(null);
   const [confirmFinish, setConfirmFinish] = useState(false);
   const [draftState, setDraftState] = useState<{
@@ -150,7 +156,7 @@ export default function ExamView() {
   const finishingRef = useRef(false);
   const finishRef = useRef<() => void>(() => {});
 
-  const totalSeconds = VARIANT.timeMinutes * 60;
+  const totalSeconds = variant.timeMinutes * 60;
   const deadlineMs = startedAt !== null ? startedAt + totalSeconds * 1000 : null;
 
   useEffect(() => {
@@ -160,39 +166,39 @@ export default function ExamView() {
   // Незавершённая попытка из localStorage (если таймер ещё не вышел).
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const stored = readDraft(VARIANT.id);
+      const stored = readDraft(variant.id, draftKey);
       if (!stored) {
         return;
       }
       const leftMs = stored.startedAt + totalSeconds * 1000 - Date.now();
       if (leftMs <= 0) {
-        clearDraft();
+        clearDraft(draftKey);
         return;
       }
       setDraftState({
         data: stored,
         info: {
           startedAt: stored.startedAt,
-          answeredCount: countAnswered(VARIANT.tasks, stored.answers),
+          answeredCount: countAnswered(variant.tasks, stored.answers),
           remainingSeconds: Math.max(0, Math.ceil(leftMs / 1000)),
         },
       });
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [totalSeconds]);
+  }, [totalSeconds, variant, draftKey]);
 
   // Сохраняем черновик, пока экзамен идёт.
   useEffect(() => {
     if (phase !== "running" || startedAt === null) {
       return;
     }
-    writeDraft({ variantId: VARIANT.id, startedAt, answers, currentNumber });
-  }, [phase, startedAt, answers, currentNumber]);
+    writeDraft({ variantId: variant.id, startedAt, answers, currentNumber }, draftKey);
+  }, [phase, startedAt, answers, currentNumber, variant.id, draftKey]);
 
   function startFresh() {
     const now = Date.now();
     finishingRef.current = false;
-    clearDraft();
+    clearDraft(draftKey);
     setAnswers({});
     setCurrentNumber(1);
     setStartedAt(now);
@@ -212,7 +218,7 @@ export default function ExamView() {
     }
     const left = data.startedAt + totalSeconds * 1000 - Date.now();
     if (left <= 0) {
-      clearDraft();
+      clearDraft(draftKey);
       setDraftState(null);
       startFresh();
       return;
@@ -236,8 +242,8 @@ export default function ExamView() {
     }
     finishingRef.current = true;
 
-    const summary = summarizeExam(VARIANT, finalAnswers);
-    const autoTasks = VARIANT.tasks.filter(isAutoTask);
+    const summary = summarizeExam(variant, finalAnswers);
+    const autoTasks = variant.tasks.filter(isAutoTask);
     const autoCorrect = autoTasks.filter(
       (task) => scoreTask(task, finalAnswers[task.number]).full,
     ).length;
@@ -251,17 +257,17 @@ export default function ExamView() {
       addResult({
         id,
         kind: "exam",
-        scope: VARIANT.id,
-        title: VARIANT.title,
+        scope: variant.id,
+        title: variant.title,
         correct: autoCorrect,
         total: autoTasks.length,
         points: summary.totalEarned,
-        maxPoints: VARIANT.maxPoints,
+        maxPoints: variant.maxPoints,
         details,
       });
     }
 
-    clearDraft();
+    clearDraft(draftKey);
     setDraftState(null);
     setConfirmFinish(false);
     setMobilePaletteOpen(false);
@@ -291,16 +297,19 @@ export default function ExamView() {
     return () => window.clearInterval(timer);
   }, [phase, deadlineMs]);
 
-  const summary = useMemo(() => summarizeExam(VARIANT, answers), [answers]);
-  const answeredCount = countAnswered(VARIANT.tasks, answers);
-  const totalTasks = VARIANT.tasks.length;
+  const summary = useMemo(() => summarizeExam(variant, answers), [variant, answers]);
+  const answeredCount = countAnswered(variant.tasks, answers);
+  const totalTasks = variant.tasks.length;
 
   const currentTask =
-    VARIANT.tasks.find((task) => task.number === currentNumber) ?? VARIANT.tasks[0];
-  const currentIndex = VARIANT.tasks.findIndex((task) => task.number === currentTask.number);
+    variant.tasks.find((task) => task.number === currentNumber) ?? variant.tasks[0];
+  const currentIndex = variant.tasks.findIndex((task) => task.number === currentTask.number);
+  const firstReadingNumber = variant.tasks.find(
+    (task) => task.type === "extended" && task.withReadingText,
+  )?.number;
 
   const examResults = results.filter(
-    (result) => result.kind === "exam" && result.scope === VARIANT.id,
+    (result) => result.kind === "exam" && result.scope === variant.id,
   );
   const lastExam = examResults[0];
   const bestPoints = examResults.reduce(
@@ -330,7 +339,7 @@ export default function ExamView() {
     };
     setAnswers(nextAnswers);
     if (resultId) {
-      const nextSummary = summarizeExam(VARIANT, nextAnswers);
+      const nextSummary = summarizeExam(variant, nextAnswers);
       updateResult(resultId, {
         points: nextSummary.totalEarned,
         details: buildDetails(nextAnswers, nextSummary),
@@ -358,7 +367,7 @@ export default function ExamView() {
         : "border-foreground/10 bg-foreground/[0.03] text-foreground/70";
 
   return (
-    <PageShell active="exam">
+    <PageShell active="exam" subjectId={subjectId}>
       {confirmFinish && (
         <ConfirmDialog
           title="Завершить экзамен?"
@@ -376,7 +385,8 @@ export default function ExamView() {
 
       {phase === "intro" && (
         <ExamIntro
-          variant={VARIANT}
+          variant={variant}
+          basePath={subject.basePath}
           lastExam={lastExam}
           bestPoints={bestPoints}
           draft={draftState?.info ?? null}
@@ -390,7 +400,7 @@ export default function ExamView() {
         <div className="oge-rise">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Link
-              href="/"
+              href={`${subject.basePath}/`}
               className="inline-flex items-center gap-2 text-sm text-foreground/60 transition-colors hover:text-foreground"
             >
               <ArrowLeftIcon className="h-4 w-4" />
@@ -413,11 +423,11 @@ export default function ExamView() {
 
           <div className="mt-4 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_244px]">
             <div className="min-w-0">
-              {VARIANT.readingText && currentTask.type === "extended" && currentTask.withReadingText && (
+              {variant.readingText && currentTask.type === "extended" && currentTask.withReadingText && (
                 <ReadingTextCard
                   key={currentTask.number}
-                  text={VARIANT.readingText}
-                  defaultOpen={currentTask.number === 21}
+                  text={variant.readingText}
+                  defaultOpen={currentTask.number === firstReadingNumber}
                 />
               )}
 
@@ -453,7 +463,7 @@ export default function ExamView() {
                 <div className="mt-6 flex flex-col-reverse gap-2 border-t border-foreground/10 pt-5 sm:flex-row sm:items-center sm:justify-between">
                   <button
                     type="button"
-                    onClick={() => goToTask(VARIANT.tasks[Math.max(0, currentIndex - 1)].number)}
+                    onClick={() => goToTask(variant.tasks[Math.max(0, currentIndex - 1)].number)}
                     disabled={currentIndex === 0}
                     className={`${secondaryButtonClass} rounded-full px-5`}
                   >
@@ -462,7 +472,7 @@ export default function ExamView() {
                   </button>
 
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                    {currentIndex < VARIANT.tasks.length - 1 ? (
+                    {currentIndex < variant.tasks.length - 1 ? (
                       <>
                         <button
                           type="button"
@@ -473,7 +483,7 @@ export default function ExamView() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => goToTask(VARIANT.tasks[currentIndex + 1].number)}
+                          onClick={() => goToTask(variant.tasks[currentIndex + 1].number)}
                           className={`${primaryButtonClass} rounded-full px-5`}
                         >
                           Следующее задание
@@ -514,7 +524,7 @@ export default function ExamView() {
                 {mobilePaletteOpen && (
                   <div className="mt-4 border-t border-foreground/10 pt-4">
                     <div className="grid grid-cols-6 gap-1.5">
-                      {VARIANT.tasks.map((task) => (
+                      {variant.tasks.map((task) => (
                         <button
                           key={task.number}
                           type="button"
@@ -563,7 +573,7 @@ export default function ExamView() {
                   Отвечено {answeredCount} из {totalTasks}
                 </p>
                 <div className="mt-3 grid grid-cols-6 gap-1.5">
-                  {VARIANT.tasks.map((task) => (
+                  {variant.tasks.map((task) => (
                     <button
                       key={task.number}
                       type="button"
@@ -600,7 +610,8 @@ export default function ExamView() {
 
       {phase === "results" && (
         <ExamResultsView
-          variant={VARIANT}
+          subjectId={subjectId}
+          variant={variant}
           answers={answers}
           summary={summary}
           onSelfScore={handleSelfScore}

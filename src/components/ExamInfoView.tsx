@@ -10,8 +10,8 @@ import {
   LightbulbIcon,
   SparklesIcon,
 } from "@/components/icons";
-import { EXAM_INFO, MAIN_EXAM, OBSHCHESTVO_SECTIONS, SUBJECT } from "@/content/obschestvo";
-import { sectionHref } from "@/lib/progress";
+import { EXAM_INFO, MAIN_EXAM, OBSHCHESTVO_SECTIONS, OBSHCHESTVO_SUBJECT, SUBJECT } from "@/content/obschestvo";
+import { sectionHrefFor } from "@/lib/progress";
 import { primaryButtonClass, secondaryButtonClass } from "@/lib/styles";
 
 const TASK_TYPES = [
@@ -88,7 +88,7 @@ const TIPS = [
 
 export default function ExamInfoView() {
   return (
-    <PageShell active="info">
+    <PageShell active="info" subjectId="obshchestvo">
       <div className="oge-rise">
         <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-700 dark:text-sky-300">
           <InfoIcon className="h-3.5 w-3.5" />
@@ -243,7 +243,7 @@ export default function ExamInfoView() {
             {OBSHCHESTVO_SECTIONS.map((section) => (
               <Link
                 key={section.slug}
-                href={sectionHref(section.slug)}
+                href={sectionHrefFor(OBSHCHESTVO_SUBJECT, section.slug)}
                 className="group flex items-start gap-3 rounded-2xl border border-foreground/10 bg-background/70 p-4 transition-colors hover:border-foreground/25 hover:bg-foreground/[0.025]"
               >
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground/[0.05] text-xs font-bold tabular-nums text-foreground/60">
@@ -385,7 +385,7 @@ export default function ExamInfoView() {
               <ExamIcon className="h-4 w-4" />
               Проверить себя на пробном экзамене
             </Link>
-            <Link href="/" className={`${secondaryButtonClass} rounded-full px-5 py-3`}>
+            <Link href="/obshchestvo/" className={`${secondaryButtonClass} rounded-full px-5 py-3`}>
               Открыть чек-лист тем
             </Link>
             <a

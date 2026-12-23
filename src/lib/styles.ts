@@ -1,7 +1,8 @@
 export const inputClass =
   "w-full rounded-lg border border-foreground/15 bg-transparent px-3 py-2 text-sm outline-none transition-colors placeholder:text-foreground/35 focus:border-foreground/50 focus:ring-2 focus:ring-foreground/10 disabled:cursor-not-allowed disabled:opacity-50";
 
-export const selectClass = `${inputClass} fm-select appearance-none pr-8`;
+export const selectClass =
+  "oge-select appearance-none rounded-lg border border-foreground/15 bg-transparent px-3 py-2 pr-8 text-sm outline-none transition-colors focus:border-foreground/50 focus:ring-2 focus:ring-foreground/10 disabled:cursor-not-allowed disabled:opacity-50";
 
 export const primaryButtonClass =
   "inline-flex items-center justify-center gap-2 rounded-lg bg-foreground px-4 py-2.5 text-sm font-medium text-background transition-opacity hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-50";

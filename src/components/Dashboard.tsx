@@ -5,6 +5,7 @@ import Link from "next/link";
 import AuthDialog, { type AuthMode } from "@/components/AuthDialog";
 import { useAuth } from "@/components/AuthProvider";
 import PageShell from "@/components/PageShell";
+import SubjectTabs from "@/components/SubjectTabs";
 import {
   ArrowRightIcon,
   BookIcon,
@@ -14,15 +15,11 @@ import {
   SparklesIcon,
   TargetIcon,
 } from "@/components/icons";
-import {
-  EXAM_INFO,
-  MAIN_EXAM,
-  OBSHCHESTVO_QUESTIONS,
-  OBSHCHESTVO_SECTIONS,
-  SUBJECT,
-} from "@/content/obschestvo";
+import { getSubject } from "@/content/subjects";
+import type { SubjectId } from "@/content/subject";
+import type { ExamVariant } from "@/content/types";
 import { useChecklistProgress } from "@/hooks/useChecklistProgress";
-import { useTestResults } from "@/hooks/useTestResults";
+import { useTestResults, type TestResult } from "@/hooks/useTestResults";
 import { ACCENTS } from "@/lib/accents";
 import { gradeForPoints } from "@/lib/exam";
 import { formatCount, formatDate } from "@/lib/format";
@@ -30,34 +27,36 @@ import {
   getAllSectionStats,
   getContinueTarget,
   getOverallChecklistStats,
-  sectionHref,
+  sectionHrefFor,
 } from "@/lib/progress";
 import { cardClass, primaryButtonClass, secondaryButtonClass } from "@/lib/styles";
 
-function resultScoreLabel(result: ReturnType<typeof useTestResults>["results"][number]): string {
+function resultScoreLabel(result: TestResult, exam: ExamVariant): string {
   if (result.kind === "exam") {
     const points = result.points ?? 0;
-    const max = result.maxPoints ?? EXAM_INFO.maxPoints;
+    const max = result.maxPoints ?? exam.maxPoints;
     // Оценку пересчитываем по актуальной шкале, а не берём из сохранённого снимка:
     // так старые результаты остаются корректными, если шкала уточняется.
     const selfAssessed = result.details?.selfAssessed === true;
-    const grade = selfAssessed ? gradeForPoints(MAIN_EXAM, points) : null;
+    const grade = selfAssessed ? gradeForPoints(exam, points) : null;
     return `${points} из ${max} баллов${grade ? ` · оценка ${grade}` : " · часть 2 не проверена"}`;
   }
   return `${result.correct} из ${result.total}`;
 }
 
-export default function Dashboard() {
+export default function Dashboard({ subjectId }: { subjectId: SubjectId }) {
+  const subject = getSubject(subjectId);
+  const base = subject.basePath;
   const { user, loading: authLoading, displayName } = useAuth();
-  const { marks, loaded: marksLoaded } = useChecklistProgress();
-  const { results, loaded: resultsLoaded } = useTestResults();
+  const { marks, loaded: marksLoaded } = useChecklistProgress(subjectId);
+  const { results, loaded: resultsLoaded } = useTestResults(subjectId);
   const [dialogMode, setDialogMode] = useState<AuthMode | null>(null);
 
-  const sectionStats = getAllSectionStats(marks);
-  const overall = getOverallChecklistStats(marks);
-  const continueTarget = getContinueTarget(marks);
+  const sectionStats = getAllSectionStats(subject, marks);
+  const overall = getOverallChecklistStats(subject, marks);
+  const continueTarget = getContinueTarget(subject, marks);
 
-  const totalQuestions = OBSHCHESTVO_QUESTIONS.length;
+  const totalQuestions = subject.questions.length;
   const practiceResults = results.filter((result) => result.kind === "practice");
   const examResults = results.filter((result) => result.kind === "exam");
   const latestPractice = practiceResults[0];
@@ -73,7 +72,9 @@ export default function Dashboard() {
   const unknownPercent = totalItems > 0 ? (overall.unknown / totalItems) * 100 : 0;
 
   return (
-    <PageShell active="overview">
+    <PageShell active="overview" subjectId={subjectId}>
+      <SubjectTabs current={subjectId} className="mb-4" />
+
       {/* ===================== Обложка ===================== */}
       <section className="relative overflow-hidden rounded-3xl border border-foreground/10 bg-background/80 p-6 shadow-xl shadow-foreground/[0.04] backdrop-blur sm:p-8">
         <div
@@ -89,14 +90,13 @@ export default function Dashboard() {
           <div>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-500/25 bg-violet-500/10 px-3 py-1 text-xs font-medium text-violet-700 dark:text-violet-300">
               <SparklesIcon className="h-3.5 w-3.5" />
-              {SUBJECT.exam} · {SUBJECT.year} · {SUBJECT.grade}
+              {subject.exam} · {subject.year} · {subject.grade}
             </span>
             <h1 className="mt-4 text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
-              Обществознание к ОГЭ — по шагам
+              {subject.title} к ОГЭ — по шагам
             </h1>
             <p className="mt-3 max-w-xl text-sm leading-relaxed text-foreground/65 sm:text-base">
-              Чек-лист по официальному кодификатору ФИПИ, короткая теория к каждому пункту,
-              тренировка с разбором и пробный экзамен на 24 задания.
+              {subject.description}
             </p>
 
             <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
@@ -108,7 +108,7 @@ export default function Dashboard() {
                 <ArrowRightIcon className="h-4 w-4" />
               </Link>
               <Link
-                href="/obshchestvo/ekzamen/"
+                href={`${base}/ekzamen/`}
                 className={`${secondaryButtonClass} rounded-full px-5 py-3`}
               >
                 <ExamIcon className="h-4 w-4" />
@@ -224,7 +224,7 @@ export default function Dashboard() {
         </h2>
         <div className="mt-4 grid gap-3 md:grid-cols-3">
           <Link
-            href="/obshchestvo/trenirovka/"
+            href={`${base}/trenirovka/`}
             className={`group flex flex-col p-5 transition-colors hover:border-indigo-500/35 hover:bg-indigo-500/[0.04] ${cardClass}`}
           >
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/12 text-indigo-600 dark:text-indigo-300">
@@ -246,7 +246,7 @@ export default function Dashboard() {
           </Link>
 
           <Link
-            href="/obshchestvo/ekzamen/"
+            href={`${base}/ekzamen/`}
             className={`group flex flex-col p-5 transition-colors hover:border-violet-500/35 hover:bg-violet-500/[0.04] ${cardClass}`}
           >
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-500/12 text-violet-600 dark:text-violet-300">
@@ -254,12 +254,13 @@ export default function Dashboard() {
             </span>
             <h3 className="mt-4 text-base font-semibold">Пробный экзамен</h3>
             <p className="mt-1.5 text-sm leading-relaxed text-foreground/60">
-              24 задания, 180 минут, 37 первичных баллов. Часть 1 проверяется автоматически,
+              {subject.examInfo.tasksTotal} задания, {subject.examInfo.minutes} минут,{" "}
+              {subject.examInfo.maxPoints} первичных баллов. Часть 1 проверяется автоматически,
               часть 2 — по критериям ФИПИ.
             </p>
             <p className="mt-3 text-xs text-foreground/50">
               {resultsLoaded && latestExam
-                ? `Последний: ${latestExam.points ?? 0} из ${latestExam.maxPoints ?? EXAM_INFO.maxPoints} · лучший: ${bestExamPoints}`
+                ? `Последний: ${latestExam.points ?? 0} из ${latestExam.maxPoints ?? subject.examInfo.maxPoints} · лучший: ${bestExamPoints}`
                 : "Полный вариант по структуре демоверсии 2026"}
             </p>
             <span className="mt-auto inline-flex items-center gap-1 pt-4 text-sm font-medium text-violet-600 transition-transform group-hover:translate-x-0.5 dark:text-violet-300">
@@ -268,7 +269,7 @@ export default function Dashboard() {
           </Link>
 
           <Link
-            href="/obshchestvo/o-ekzamene/"
+            href={`${base}/o-ekzamene/`}
             className={`group flex flex-col p-5 transition-colors hover:border-sky-500/35 hover:bg-sky-500/[0.04] ${cardClass}`}
           >
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/12 text-sky-600 dark:text-sky-300">
@@ -281,10 +282,10 @@ export default function Dashboard() {
             </p>
             <p className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-foreground/50">
               <span className="inline-flex items-center gap-1">
-                <ClockIcon className="h-3.5 w-3.5" /> {EXAM_INFO.minutes} минут
+                <ClockIcon className="h-3.5 w-3.5" /> {subject.examInfo.minutes} минут
               </span>
-              <span>{EXAM_INFO.tasksTotal} задания</span>
-              <span>{EXAM_INFO.maxPoints} баллов</span>
+              <span>{subject.examInfo.tasksTotal} задания</span>
+              <span>{subject.examInfo.maxPoints} баллов</span>
             </p>
             <span className="mt-auto inline-flex items-center gap-1 pt-4 text-sm font-medium text-sky-600 transition-transform group-hover:translate-x-0.5 dark:text-sky-300">
               Смотреть структуру <ArrowRightIcon className="h-4 w-4" />
@@ -301,8 +302,8 @@ export default function Dashboard() {
               Темы по кодификатору ФИПИ
             </h2>
             <p className="mt-1 text-sm text-foreground/55">
-              {OBSHCHESTVO_SECTIONS.length} разделов · {overall.total} пунктов. В каждом — что
-              нужно знать, ключевые термины и отметка уверенности.
+              {subject.sections.length} разделов · {overall.total} пунктов. В каждом — что нужно
+              знать, ключевые термины и отметка уверенности.
             </p>
           </div>
         </div>
@@ -317,7 +318,7 @@ export default function Dashboard() {
             return (
               <Link
                 key={section.slug}
-                href={sectionHref(section.slug)}
+                href={sectionHrefFor(subject, section.slug)}
                 className={`group flex flex-col rounded-2xl border border-foreground/10 bg-background/70 p-5 transition-colors hover:bg-foreground/[0.025] ${accent.hoverBorder}`}
               >
                 <div className="flex items-start gap-3">
@@ -392,7 +393,7 @@ export default function Dashboard() {
                         : "bg-indigo-500/12 text-indigo-600 dark:text-indigo-300"
                     }`}
                   >
-                    {isExam ? <ExamIcon className="h-4.5 w-4.5" /> : <TargetIcon className="h-4.5 w-4.5" />}
+                    {isExam ? <ExamIcon className="h-4 w-4" /> : <TargetIcon className="h-4 w-4" />}
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{result.title}</p>
@@ -401,7 +402,7 @@ export default function Dashboard() {
                     </p>
                   </div>
                   <span className="shrink-0 text-right text-xs font-medium tabular-nums text-foreground/70 sm:text-sm">
-                    {resultScoreLabel(result)}
+                    {resultScoreLabel(result, subject.mainExam)}
                   </span>
                 </li>
               );
@@ -413,10 +414,10 @@ export default function Dashboard() {
       {/* ===================== Подвал ===================== */}
       <footer className="mt-12 border-t border-foreground/10 pt-5 text-xs leading-relaxed text-foreground/45">
         <p>
-          Тренажёр составлен по кодификатору, спецификации и демонстрационному варианту ОГЭ
-          2026 года. Материалы ФИПИ доступны на{" "}
+          Тренажёр по предмету «{subject.title}» составлен по кодификатору, спецификации и
+          демонстрационному варианту ОГЭ 2026 года. Материалы ФИПИ доступны на{" "}
           <a
-            href={EXAM_INFO.fipiUrl}
+            href={subject.examInfo.fipiUrl}
             target="_blank"
             rel="noreferrer"
             className="underline decoration-foreground/20 underline-offset-2 transition-colors hover:text-foreground/70"
@@ -424,6 +425,13 @@ export default function Dashboard() {
             официальном сайте
           </a>
           . Сайт не является официальным ресурсом ФИПИ; проверяйте актуальные документы.
+          {subjectId === "istoriya" && (
+            <>
+              {" "}
+              Задания 8–14, опирающиеся в демоверсии на карту, схему и изображения, в пробном
+              варианте даны в текстовой формулировке.
+            </>
+          )}
         </p>
       </footer>
 

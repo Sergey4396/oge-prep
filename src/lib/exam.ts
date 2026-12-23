@@ -8,6 +8,10 @@ import { normalizeFill } from "@/lib/format";
 export type ChoiceAnswer = { type: "choice"; selected: number };
 /** Для каждой строки левого столбца — выбранный номер (1-based) правого столбца. */
 export type MatchingAnswer = { type: "matching"; values: Array<number | null> };
+/** Выбранные индексы вариантов (с нуля). */
+export type MultiAnswer = { type: "multi"; selected: number[] };
+/** Номера элементов (1-based) в выбранном порядке. */
+export type SequenceAnswer = { type: "sequence"; order: number[] };
 /** Номер черты → «сходство» или «различие». */
 export type CompareAnswer = { type: "compare"; values: Record<number, "same" | "diff"> };
 export type FillAnswer = { type: "fill"; value: string };
@@ -16,6 +20,8 @@ export type ExtendedAnswer = { type: "extended"; value: string; selfScore?: numb
 export type TaskAnswer =
   | ChoiceAnswer
   | MatchingAnswer
+  | MultiAnswer
+  | SequenceAnswer
   | CompareAnswer
   | FillAnswer
   | ExtendedAnswer;
@@ -46,6 +52,18 @@ export function isTaskAnswered(task: ExamTask, answer: TaskAnswer | undefined): 
         answer.values.length === task.left.length &&
         answer.values.every((value) => typeof value === "number")
       );
+    case "multi":
+      return answer.type === "multi" && answer.selected.length > 0;
+    case "sequence": {
+      if (answer.type !== "sequence" || answer.order.length !== task.items.length) {
+        return false;
+      }
+      const unique = new Set(answer.order);
+      return (
+        unique.size === task.items.length &&
+        answer.order.every((value) => value >= 1 && value <= task.items.length)
+      );
+    }
     case "compare":
       return (
         answer.type === "compare" &&
@@ -74,19 +92,58 @@ export function scoreTask(task: ExamTask, answer: TaskAnswer | undefined): TaskS
   }
 
   if (task.type === "matching" && answer.type === "matching") {
-    let mistakes = 0;
-    for (let index = 0; index < task.left.length; index += 1) {
-      if (answer.values[index] !== task.correct[index]) {
-        mistakes += 1;
+    const candidates = [task.correct, ...(task.alternateCorrect ?? [])];
+    let minMistakes = Infinity;
+    for (const candidate of candidates) {
+      let mistakes = 0;
+      for (let index = 0; index < task.left.length; index += 1) {
+        if (answer.values[index] !== candidate[index]) {
+          mistakes += 1;
+        }
       }
+      minMistakes = Math.min(minMistakes, mistakes);
     }
-    if (mistakes === 0) {
+    if (minMistakes === 0) {
       return { earned: max, max, answered: true, full: true };
     }
-    if (mistakes === 1 && task.partialPoints) {
+    if (minMistakes === 1 && task.partialPoints) {
       return { earned: task.partialPoints, max, answered: true, full: false };
     }
     return { earned: 0, max, answered: true, full: false };
+  }
+
+  if (task.type === "multi" && answer.type === "multi") {
+    const correctSet = new Set(task.correct);
+    const selectedSet = new Set(
+      answer.selected.filter((index) => index >= 0 && index < task.options.length),
+    );
+    const full =
+      selectedSet.size === correctSet.size &&
+      [...correctSet].every((index) => selectedSet.has(index));
+    if (full) {
+      return { earned: max, max, answered: true, full: true };
+    }
+    if (!task.partialPoints) {
+      return { earned: 0, max, answered: true, full: false };
+    }
+    // Одна ошибка: один неверный вместо верного, один пропущенный верный
+    // или один лишний выбранный наряду со всеми верными.
+    const wrongSelected = [...selectedSet].filter((index) => !correctSet.has(index)).length;
+    const missingCorrect = [...correctSet].filter((index) => !selectedSet.has(index)).length;
+    const oneError =
+      (wrongSelected === 1 && missingCorrect <= 1) ||
+      (wrongSelected === 0 && missingCorrect === 1);
+    return {
+      earned: oneError ? task.partialPoints : 0,
+      max,
+      answered: true,
+      full: false,
+    };
+  }
+
+  if (task.type === "sequence" && answer.type === "sequence") {
+    const full = answer.order.join(",") === task.correct.join(",");
+    return { earned: full ? max : 0, max, answered: true, full };
   }
 
   if (task.type === "compare" && answer.type === "compare") {

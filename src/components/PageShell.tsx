@@ -13,34 +13,36 @@ import {
   LogOutIcon,
   TargetIcon,
 } from "@/components/icons";
+import { getSubject } from "@/content/subjects";
+import type { SubjectId } from "@/content/subject";
 
 export type NavKey = "overview" | "practice" | "exam" | "info";
 
-const NAV_ITEMS: Array<{
+const NAV_DEFS: Array<{
   key: NavKey;
-  href: string;
+  suffix: string;
   label: string;
   shortLabel: string;
   icon: typeof HomeIcon;
 }> = [
-  { key: "overview", href: "/", label: "Обзор", shortLabel: "Обзор", icon: HomeIcon },
+  { key: "overview", suffix: "", label: "Обзор", shortLabel: "Обзор", icon: HomeIcon },
   {
     key: "practice",
-    href: "/obshchestvo/trenirovka/",
+    suffix: "trenirovka/",
     label: "Тренировка",
     shortLabel: "Тренировка",
     icon: TargetIcon,
   },
   {
     key: "exam",
-    href: "/obshchestvo/ekzamen/",
+    suffix: "ekzamen/",
     label: "Пробный экзамен",
     shortLabel: "Экзамен",
     icon: ExamIcon,
   },
   {
     key: "info",
-    href: "/obshchestvo/o-ekzamene/",
+    suffix: "o-ekzamene/",
     label: "Об экзамене",
     shortLabel: "Об экзамене",
     icon: InfoIcon,
@@ -64,14 +66,24 @@ function getInitials(name: string): string {
 
 export default function PageShell({
   active,
+  subjectId,
   children,
 }: {
   active?: NavKey;
+  subjectId?: SubjectId;
   children: ReactNode;
 }) {
   const { user, loading, displayName, signOut } = useAuth();
   const [dialogMode, setDialogMode] = useState<AuthMode | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+
+  const subject = subjectId ? getSubject(subjectId) : undefined;
+  const navItems = subject
+    ? NAV_DEFS.map((item) => ({
+        ...item,
+        href: `${subject.basePath}/${item.suffix}`,
+      }))
+    : [];
 
   async function handleSignOut() {
     setSigningOut(true);
@@ -86,31 +98,33 @@ export default function PageShell({
     <div className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-40 border-b border-foreground/10 bg-background/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
-          <Brand />
+          <Brand subject={subject} />
 
-          <nav
-            aria-label="Разделы"
-            className="hidden items-center gap-1 rounded-full border border-foreground/10 bg-foreground/[0.02] p-1 lg:flex"
-          >
-            {NAV_ITEMS.map((item) => {
-              const isActive = item.key === active;
-              return (
-                <Link
-                  key={item.key}
-                  href={item.href}
-                  aria-current={isActive ? "page" : undefined}
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${
-                    isActive
-                      ? "bg-foreground text-background"
-                      : "text-foreground/60 hover:bg-foreground/5 hover:text-foreground"
-                  }`}
-                >
-                  <item.icon className="h-4 w-4" />
-                  {item.label}
-                </Link>
-              );
-            })}
-          </nav>
+          {subject && (
+            <nav
+              aria-label="Разделы"
+              className="hidden items-center gap-1 rounded-full border border-foreground/10 bg-foreground/[0.02] p-1 lg:flex"
+            >
+              {navItems.map((item) => {
+                const isActive = item.key === active;
+                return (
+                  <Link
+                    key={item.key}
+                    href={item.href}
+                    aria-current={isActive ? "page" : undefined}
+                    className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${
+                      isActive
+                        ? "bg-foreground text-background"
+                        : "text-foreground/60 hover:bg-foreground/5 hover:text-foreground"
+                    }`}
+                  >
+                    <item.icon className="h-4 w-4" />
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </nav>
+          )}
 
           <div className="flex shrink-0 items-center gap-1.5">
             {loading ? (
@@ -165,33 +179,42 @@ export default function PageShell({
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-28 pt-6 sm:px-6 sm:pt-8 lg:pb-16">
+      <main
+        className={`mx-auto w-full max-w-5xl flex-1 px-4 pt-6 sm:px-6 sm:pt-8 ${
+          subject ? "pb-28 lg:pb-16" : "pb-16"
+        }`}
+      >
         {children}
       </main>
 
-      <nav
-        aria-label="Разделы"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-foreground/10 bg-background/92 backdrop-blur-md lg:hidden"
-      >
-        <div className="grid grid-cols-4" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
-          {NAV_ITEMS.map((item) => {
-            const isActive = item.key === active;
-            return (
-              <Link
-                key={item.key}
-                href={item.href}
-                aria-current={isActive ? "page" : undefined}
-                className={`flex flex-col items-center gap-1 py-2.5 text-[11px] font-medium transition-colors ${
-                  isActive ? "text-foreground" : "text-foreground/45 hover:text-foreground/75"
-                }`}
-              >
-                <item.icon className={`h-5 w-5 ${isActive ? "" : "opacity-80"}`} />
-                {item.shortLabel}
-              </Link>
-            );
-          })}
-        </div>
-      </nav>
+      {subject && (
+        <nav
+          aria-label="Разделы"
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-foreground/10 bg-background/92 backdrop-blur-md lg:hidden"
+        >
+          <div
+            className="grid grid-cols-4"
+            style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+          >
+            {navItems.map((item) => {
+              const isActive = item.key === active;
+              return (
+                <Link
+                  key={item.key}
+                  href={item.href}
+                  aria-current={isActive ? "page" : undefined}
+                  className={`flex flex-col items-center gap-1 py-2.5 text-[11px] font-medium transition-colors ${
+                    isActive ? "text-foreground" : "text-foreground/45 hover:text-foreground/75"
+                  }`}
+                >
+                  <item.icon className={`h-5 w-5 ${isActive ? "" : "opacity-80"}`} />
+                  {item.shortLabel}
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
+      )}
 
       {dialogMode && (
         <AuthDialog initialMode={dialogMode} onClose={() => setDialogMode(null)} />

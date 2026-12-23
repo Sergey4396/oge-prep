@@ -1,4 +1,5 @@
 import type { ExamVariant, OgeSection, PracticeQuestion } from "@/content/types";
+import type { SubjectConfig } from "@/content/subject";
 import { SECTION_CHELOVEK } from "@/content/obschestvo/sections/01-chelovek";
 import { SECTION_OBSHCHESTVO } from "@/content/obschestvo/sections/02-obshchestvo";
 import { SECTION_KULTURA } from "@/content/obschestvo/sections/03-kultura";
@@ -92,3 +93,33 @@ export function findItem(itemId: string) {
   }
   return undefined;
 }
+
+export const OBSHCHESTVO_SUBJECT: SubjectConfig = {
+  id: "obshchestvo",
+  title: "Обществознание",
+  shortTitle: "Обществознание",
+  exam: "ОГЭ",
+  year: 2026,
+  grade: "9 класс",
+  basePath: "/obshchestvo",
+  description:
+    "Чек-лист по официальному кодификатору ФИПИ, короткая теория к каждому пункту, тренировка с разбором и пробный экзамен на 24 задания.",
+  accent: "indigo",
+  storagePrefix: "",
+  sections: OBSHCHESTVO_SECTIONS,
+  questions: OBSHCHESTVO_QUESTIONS,
+  exams: OBSHCHESTVO_EXAMS,
+  mainExam: MAIN_EXAM,
+  examInfo: {
+    minutes: EXAM_INFO.minutes,
+    tasksTotal: EXAM_INFO.tasksTotal,
+    shortTasks: EXAM_INFO.shortTasks,
+    extendedTasks: EXAM_INFO.extendedTasks,
+    maxPoints: EXAM_INFO.maxPoints,
+    shortPoints: EXAM_INFO.shortPoints,
+    extendedPoints: EXAM_INFO.extendedPoints,
+    profileMin: 29,
+    fipiUrl: EXAM_INFO.fipiUrl,
+  },
+  cardNote: "Человек и общество, экономика, политика, право и социальные отношения.",
+};

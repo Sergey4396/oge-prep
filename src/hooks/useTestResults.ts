@@ -4,17 +4,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { newId } from "@/lib/ids";
 import { supabase } from "@/lib/supabase";
+import type { SubjectId } from "@/content/subject";
+import { hasStoragePrefix, localKey, storagePrefix } from "@/lib/subjectStorage";
 
 // Результаты тренировок и пробных экзаменов. Гостям — localStorage,
 // вошедшим — таблица Supabase oge_test_results (та же учётная запись, что в eng app
 // и «Семейном бюджете»).
 //
-// Гостевые результаты при входе переносятся в профиль. Данные другого аккаунта
-// на этом устройстве не смешиваются с новым (см. OWNER_KEY).
-const STORAGE_KEY = "oge-app:test-results:v1";
-const OWNER_KEY = "oge-app:test-results-owner:v1";
-const GUEST = "guest";
+// Предметы не пересекаются: у истории scope хранится с префиксом «history:»,
+// у обществознания — без префикса (прежние записи остаются совместимыми).
+// Гостевые результаты при входе переносятся в профиль.
 const TABLE = "oge_test_results";
+const GUEST = "guest";
 const MAX_LOCAL = 60;
 
 export type TestResultKind = "practice" | "exam";
@@ -52,9 +53,9 @@ type RemoteRow = {
   created_at: string;
 };
 
-function readLocalResults(): TestResult[] {
+function readLocalResults(storageKey: string): TestResult[] {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) {
       return [];
     }
@@ -75,25 +76,25 @@ function readLocalResults(): TestResult[] {
   }
 }
 
-function writeLocalResults(results: TestResult[]): void {
+function writeLocalResults(storageKey: string, results: TestResult[]): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(results.slice(0, MAX_LOCAL)));
+    window.localStorage.setItem(storageKey, JSON.stringify(results.slice(0, MAX_LOCAL)));
   } catch {
     // localStorage может быть недоступен
   }
 }
 
-function readOwner(): string {
+function readOwner(ownerKey: string): string {
   try {
-    return window.localStorage.getItem(OWNER_KEY) ?? GUEST;
+    return window.localStorage.getItem(ownerKey) ?? GUEST;
   } catch {
     return GUEST;
   }
 }
 
-function writeOwner(owner: string): void {
+function writeOwner(ownerKey: string, owner: string): void {
   try {
-    window.localStorage.setItem(OWNER_KEY, owner);
+    window.localStorage.setItem(ownerKey, owner);
   } catch {
     // не страшно
   }
@@ -110,11 +111,12 @@ function mergeResults(local: TestResult[], remote: TestResult[]): TestResult[] {
   return [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-function rowToResult(row: RemoteRow): TestResult {
+function rowToResult(row: RemoteRow, prefix: string): TestResult {
+  const rawScope = prefix && row.scope.startsWith(prefix) ? row.scope.slice(prefix.length) : row.scope;
   return {
     id: row.id,
     kind: row.kind === "exam" ? "exam" : "practice",
-    scope: row.scope ?? "",
+    scope: rawScope,
     title: row.title ?? "",
     correct: Number(row.correct) || 0,
     total: Number(row.total) || 0,
@@ -125,12 +127,12 @@ function rowToResult(row: RemoteRow): TestResult {
   };
 }
 
-function resultToRow(result: TestResult, userId: string) {
+function resultToRow(result: TestResult, userId: string, prefix: string) {
   const row: Record<string, unknown> = {
     id: result.id,
     user_id: userId,
     kind: result.kind,
-    scope: result.scope,
+    scope: `${prefix}${result.scope}`,
     title: result.title,
     correct: result.correct,
     total: result.total,
@@ -142,11 +144,15 @@ function resultToRow(result: TestResult, userId: string) {
   return row;
 }
 
-export function useTestResults() {
+export function useTestResults(subjectId: SubjectId) {
   const { user, loading: authLoading } = useAuth();
   const [results, setResults] = useState<TestResult[]>([]);
   const [loaded, setLoaded] = useState(false);
   const resultsRef = useRef<TestResult[]>([]);
+
+  const storageKey = localKey(subjectId, "test-results");
+  const ownerKey = localKey(subjectId, "test-results-owner");
+  const prefix = storagePrefix(subjectId);
 
   useEffect(() => {
     let cancelled = false;
@@ -157,15 +163,15 @@ export function useTestResults() {
         return;
       }
 
-      const owner = readOwner();
-      let local = readLocalResults();
+      const owner = readOwner(ownerKey);
+      let local = readLocalResults(storageKey);
 
       if (!user) {
         // Гостевой режим или выход из аккаунта: не показываем чужие результаты.
         if (owner !== GUEST) {
           local = [];
-          writeLocalResults(local);
-          writeOwner(GUEST);
+          writeLocalResults(storageKey, local);
+          writeOwner(ownerKey, GUEST);
         }
         resultsRef.current = local;
         setResults(local);
@@ -179,7 +185,7 @@ export function useTestResults() {
       }
 
       // С этого момента локальные данные принадлежат этому аккаунту.
-      writeOwner(user.id);
+      writeOwner(ownerKey, user.id);
       resultsRef.current = local;
       setResults(local);
       setLoaded(true);
@@ -189,10 +195,14 @@ export function useTestResults() {
       }
       const client = supabase;
 
-      const { data, error } = await client
+      let query = client
         .from(TABLE)
         .select("id, kind, scope, title, correct, total, points, max_points, details, created_at")
-        .eq("user_id", user.id)
+        .eq("user_id", user.id);
+      query = hasStoragePrefix(subjectId)
+        ? query.like("scope", `${prefix}%`)
+        : query.not("scope", "like", "%:%");
+      const { data, error } = await query
         .order("created_at", { ascending: false })
         .limit(MAX_LOCAL);
       if (cancelled) {
@@ -203,7 +213,7 @@ export function useTestResults() {
         return;
       }
 
-      const remote = ((data ?? []) as RemoteRow[]).map(rowToResult);
+      const remote = ((data ?? []) as RemoteRow[]).map((row) => rowToResult(row, prefix));
       const remoteIds = new Set(remote.map((item) => item.id));
 
       // Гостевые результаты, созданные до входа, переносим в профиль.
@@ -211,7 +221,7 @@ export function useTestResults() {
       if (toPush.length > 0) {
         const { error: pushError } = await client
           .from(TABLE)
-          .upsert(toPush.map((item) => resultToRow(item, user.id)), { onConflict: "id" });
+          .upsert(toPush.map((item) => resultToRow(item, user.id, prefix)), { onConflict: "id" });
         if (pushError) {
           console.error("Не удалось перенести результаты в профиль:", pushError.message);
         }
@@ -223,8 +233,8 @@ export function useTestResults() {
       const merged = mergeResults(local, remote).slice(0, MAX_LOCAL);
       resultsRef.current = merged;
       setResults(merged);
-      writeOwner(user.id);
-      writeLocalResults(merged);
+      writeOwner(ownerKey, user.id);
+      writeLocalResults(storageKey, merged);
     }
 
     if (!authLoading) {
@@ -233,7 +243,7 @@ export function useTestResults() {
     return () => {
       cancelled = true;
     };
-  }, [user, authLoading]);
+  }, [user, authLoading, subjectId, storageKey, ownerKey, prefix]);
 
   const addResult = useCallback(
     (input: NewTestResult): string => {
@@ -248,12 +258,12 @@ export function useTestResults() {
       );
       resultsRef.current = next;
       setResults(next);
-      writeLocalResults(next);
+      writeLocalResults(storageKey, next);
 
       if (user && supabase) {
         void supabase
           .from(TABLE)
-          .upsert(resultToRow(result, user.id), { onConflict: "id" })
+          .upsert(resultToRow(result, user.id, prefix), { onConflict: "id" })
           .then(({ error }) => {
             if (error) {
               console.error("Не удалось сохранить результат в профиль:", error.message);
@@ -262,7 +272,7 @@ export function useTestResults() {
       }
       return result.id;
     },
-    [user],
+    [user, storageKey, prefix],
   );
 
   const updateResult = useCallback(
@@ -275,12 +285,12 @@ export function useTestResults() {
       const next = resultsRef.current.map((item) => (item.id === id ? updated : item));
       resultsRef.current = next;
       setResults(next);
-      writeLocalResults(next);
+      writeLocalResults(storageKey, next);
 
       if (user && supabase) {
         void supabase
           .from(TABLE)
-          .upsert(resultToRow(updated, user.id), { onConflict: "id" })
+          .upsert(resultToRow(updated, user.id, prefix), { onConflict: "id" })
           .then(({ error }) => {
             if (error) {
               console.error("Не удалось обновить результат в профиле:", error.message);
@@ -288,7 +298,7 @@ export function useTestResults() {
           });
       }
     },
-    [user],
+    [user, storageKey, prefix],
   );
 
   return { results, loaded, addResult, updateResult };

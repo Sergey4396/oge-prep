@@ -4,20 +4,21 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { supabase } from "@/lib/supabase";
 import { isConfidence, type ChecklistMarks, type Confidence } from "@/lib/checklist";
+import type { SubjectId } from "@/content/subject";
+import { hasStoragePrefix, localKey, storagePrefix } from "@/lib/subjectStorage";
 
 // Гостям прогресс хранится в браузере; вошедшим — в таблице Supabase oge_checklist_progress
 // (тогда он доступен на всех устройствах).
 //
-// localStorage общий для всех, поэтому храним владельца данных. Гостевые отметки при входе
-// переносятся в профиль, а данные другого аккаунта на этом устройстве не смешиваются с новым.
-const STORAGE_KEY = "oge-app:checklist-progress:v1";
-const OWNER_KEY = "oge-app:checklist-owner:v1";
-const GUEST = "guest";
+// Таблица общая для предметов. Чтобы предметы не пересекались, id пунктов истории
+// хранятся с префиксом «history:» (у обществознания префикс пустой — его данные уже в базе).
+// localStorage у каждого предмета свой: у обществознания — прежние ключи, у истории — новые.
 const TABLE = "oge_checklist_progress";
+const GUEST = "guest";
 
-function readLocalMarks(): ChecklistMarks {
+function readLocalMarks(storageKey: string): ChecklistMarks {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) {
       return {};
     }
@@ -37,35 +38,39 @@ function readLocalMarks(): ChecklistMarks {
   }
 }
 
-function writeLocalMarks(marks: ChecklistMarks): void {
+function writeLocalMarks(storageKey: string, marks: ChecklistMarks): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(marks));
+    window.localStorage.setItem(storageKey, JSON.stringify(marks));
   } catch {
     // localStorage может быть недоступен — не страшно
   }
 }
 
-function readOwner(): string {
+function readOwner(ownerKey: string): string {
   try {
-    return window.localStorage.getItem(OWNER_KEY) ?? GUEST;
+    return window.localStorage.getItem(ownerKey) ?? GUEST;
   } catch {
     return GUEST;
   }
 }
 
-function writeOwner(owner: string): void {
+function writeOwner(ownerKey: string, owner: string): void {
   try {
-    window.localStorage.setItem(OWNER_KEY, owner);
+    window.localStorage.setItem(ownerKey, owner);
   } catch {
     // не страшно
   }
 }
 
-export function useChecklistProgress() {
+export function useChecklistProgress(subjectId: SubjectId) {
   const { user, loading: authLoading } = useAuth();
   const [marks, setMarks] = useState<ChecklistMarks>({});
   const [loaded, setLoaded] = useState(false);
   const marksRef = useRef<ChecklistMarks>({});
+
+  const storageKey = localKey(subjectId, "checklist-progress");
+  const ownerKey = localKey(subjectId, "checklist-owner");
+  const prefix = storagePrefix(subjectId);
 
   useEffect(() => {
     let cancelled = false;
@@ -76,15 +81,15 @@ export function useChecklistProgress() {
         return;
       }
 
-      const owner = readOwner();
-      let local = readLocalMarks();
+      const owner = readOwner(ownerKey);
+      let local = readLocalMarks(storageKey);
 
       if (!user) {
         // Вышли из аккаунта (или гостевой режим): не показываем чужие данные на устройстве.
         if (owner !== GUEST) {
           local = {};
-          writeLocalMarks(local);
-          writeOwner(GUEST);
+          writeLocalMarks(storageKey, local);
+          writeOwner(ownerKey, GUEST);
         }
         marksRef.current = local;
         setMarks(local);
@@ -98,7 +103,7 @@ export function useChecklistProgress() {
       }
 
       // С этого момента локальные данные принадлежат этому аккаунту.
-      writeOwner(user.id);
+      writeOwner(ownerKey, user.id);
       marksRef.current = local;
       setMarks(local);
       setLoaded(true);
@@ -108,10 +113,14 @@ export function useChecklistProgress() {
       }
       const client = supabase;
 
-      const { data, error } = await client
+      let query = client
         .from(TABLE)
         .select("item_id, confidence")
         .eq("user_id", user.id);
+      query = hasStoragePrefix(subjectId)
+        ? query.like("item_id", `${prefix}%`)
+        : query.not("item_id", "like", "%:%");
+      const { data, error } = await query;
       if (cancelled) {
         return;
       }
@@ -122,8 +131,12 @@ export function useChecklistProgress() {
 
       const remote: ChecklistMarks = {};
       for (const row of (data ?? []) as Array<{ item_id: string; confidence: number }>) {
-        if (isConfidence(row.confidence)) {
-          remote[row.item_id] = row.confidence;
+        if (!isConfidence(row.confidence)) {
+          continue;
+        }
+        const rawId = prefix ? row.item_id.slice(prefix.length) : row.item_id;
+        if (rawId) {
+          remote[rawId] = row.confidence;
         }
       }
 
@@ -134,7 +147,7 @@ export function useChecklistProgress() {
         const { error: pushError } = await client.from(TABLE).upsert(
           toPush.map(([itemId, confidence]) => ({
             user_id: user.id,
-            item_id: itemId,
+            item_id: `${prefix}${itemId}`,
             confidence,
             updated_at: new Date().toISOString(),
           })),
@@ -150,8 +163,8 @@ export function useChecklistProgress() {
 
       marksRef.current = merged;
       setMarks(merged);
-      writeOwner(user.id);
-      writeLocalMarks(merged);
+      writeOwner(ownerKey, user.id);
+      writeLocalMarks(storageKey, merged);
     }
 
     if (!authLoading) {
@@ -160,7 +173,7 @@ export function useChecklistProgress() {
     return () => {
       cancelled = true;
     };
-  }, [user, authLoading]);
+  }, [user, authLoading, subjectId, storageKey, ownerKey, prefix]);
 
   const setConfidence = useCallback(
     (itemId: string, confidence: Confidence | null) => {
@@ -172,20 +185,21 @@ export function useChecklistProgress() {
       }
       marksRef.current = next;
       setMarks(next);
-      writeLocalMarks(next);
+      writeLocalMarks(storageKey, next);
 
       if (!user || !supabase) {
         return;
       }
       const client = supabase;
       const userId = user.id;
+      const remoteItemId = `${prefix}${itemId}`;
 
       if (confidence === null) {
         void client
           .from(TABLE)
           .delete()
           .eq("user_id", userId)
-          .eq("item_id", itemId)
+          .eq("item_id", remoteItemId)
           .then(({ error }) => {
             if (error) {
               console.error("Не удалось убрать отметку:", error.message);
@@ -197,7 +211,7 @@ export function useChecklistProgress() {
           .upsert(
             {
               user_id: userId,
-              item_id: itemId,
+              item_id: remoteItemId,
               confidence,
               updated_at: new Date().toISOString(),
             },
@@ -210,7 +224,7 @@ export function useChecklistProgress() {
           });
       }
     },
-    [user],
+    [user, storageKey, prefix],
   );
 
   return { marks, loaded, setConfidence };

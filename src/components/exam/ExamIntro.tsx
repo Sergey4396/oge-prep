@@ -25,6 +25,7 @@ export type ExamDraftInfo = {
 
 export default function ExamIntro({
   variant,
+  basePath,
   lastExam,
   bestPoints,
   draft,
@@ -33,6 +34,7 @@ export default function ExamIntro({
   onDiscardDraft,
 }: {
   variant: ExamVariant;
+  basePath: string;
   lastExam: TestResult | undefined;
   bestPoints: number;
   draft: ExamDraftInfo | null;
@@ -42,8 +44,6 @@ export default function ExamIntro({
 }) {
   const autoTasks = variant.tasks.filter((task) => task.type !== "extended");
   const extendedTasks = variant.tasks.filter((task) => task.type === "extended");
-  const autoMax = autoTasks.reduce((sum, task) => sum + task.points, 0);
-  const extendedMax = extendedTasks.reduce((sum, task) => sum + task.points, 0);
   const lastGrade =
     lastExam &&
     lastExam.details?.selfAssessed === true &&
@@ -59,7 +59,7 @@ export default function ExamIntro({
           Пробный экзамен
         </span>
         <Link
-          href="/obshchestvo/o-ekzamene/"
+          href={`${basePath}/o-ekzamene/`}
           className="inline-flex items-center gap-1.5 text-xs text-foreground/55 transition-colors hover:text-foreground"
         >
           <InfoIcon className="h-4 w-4" />
@@ -115,7 +115,7 @@ export default function ExamIntro({
                 </button>
               )}
               <Link
-                href="/obshchestvo/trenirovka/"
+                href={`${basePath}/trenirovka/`}
                 className={`${secondaryButtonClass} rounded-full px-5 py-3`}
               >
                 Сначала потренироваться
@@ -205,37 +205,12 @@ export default function ExamIntro({
         <section className="rounded-2xl border border-foreground/10 bg-background/75 p-5">
           <h2 className="text-base font-semibold tracking-tight">Что внутри варианта</h2>
           <ul className="mt-3 flex flex-col gap-2.5 text-sm leading-relaxed text-foreground/70">
-            <li className="flex gap-2.5">
-              <CheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-violet-600 dark:text-violet-300" />
-              <span>
-                <span className="font-medium text-foreground">Часть 1</span> — {autoTasks.length}{" "}
-                заданий с кратким ответом (2–4, 7–11, 13–20). Проверяются автоматически,
-                максимум {autoMax} баллов.
-              </span>
-            </li>
-            <li className="flex gap-2.5">
-              <CheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-violet-600 dark:text-violet-300" />
-              <span>
-                <span className="font-medium text-foreground">Часть 2</span> — {extendedTasks.length}{" "}
-                заданий с развёрнутым ответом (1, 5, 6, 12, 21–24). После завершения вы
-                оцениваете их по критериям ФИПИ, максимум {extendedMax} баллов.
-              </span>
-            </li>
-            <li className="flex gap-2.5">
-              <CheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-violet-600 dark:text-violet-300" />
-              <span>
-                Задание 5 — работа с описанием семейной фотографии, задание 12 — анализ
-                результатов социологического опроса, задания 21–24 — работа с текстом
-                Д. С. Лихачёва.
-              </span>
-            </li>
-            <li className="flex gap-2.5">
-              <CheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-violet-600 dark:text-violet-300" />
-              <span>
-                Черновик ответов сохраняется в браузере: если страница закроется, попытку можно
-                продолжить с тем же таймером.
-              </span>
-            </li>
+            {(variant.notes ?? []).map((note, index) => (
+              <li key={index} className="flex gap-2.5">
+                <CheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-violet-600 dark:text-violet-300" />
+                <span>{note}</span>
+              </li>
+            ))}
           </ul>
         </section>
 
@@ -274,7 +249,7 @@ export default function ExamIntro({
             ))}
           </div>
           <Link
-            href="/obshchestvo/o-ekzamene/"
+            href={`${basePath}/o-ekzamene/`}
             className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-violet-600 transition-colors hover:text-violet-700 dark:text-violet-300"
           >
             Подробно о структуре и критериях

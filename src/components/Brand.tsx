@@ -1,7 +1,14 @@
 import Link from "next/link";
 import BrandMark from "@/components/BrandMark";
+import type { SubjectConfig } from "@/content/subject";
 
-export default function Brand({ compact = false }: { compact?: boolean }) {
+export default function Brand({
+  subject,
+  compact = false,
+}: {
+  subject?: SubjectConfig;
+  compact?: boolean;
+}) {
   return (
     <Link
       href="/"
@@ -12,7 +19,7 @@ export default function Brand({ compact = false }: { compact?: boolean }) {
         <span className="block truncate text-sm font-semibold tracking-tight">ОГЭ-тренажёр</span>
         {!compact && (
           <span className="block truncate text-[11px] font-medium text-foreground/45">
-            Обществознание · 2026
+            {subject ? `${subject.shortTitle} · ${subject.year}` : "подготовка к ОГЭ · 2026"}
           </span>
         )}
       </span>

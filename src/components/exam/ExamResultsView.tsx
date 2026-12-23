@@ -12,7 +12,8 @@ import {
   TargetIcon,
   XIcon,
 } from "@/components/icons";
-import { getSection, OBSHCHESTVO_SECTIONS } from "@/content/obschestvo";
+import { getSubject } from "@/content/subjects";
+import type { SubjectId } from "@/content/subject";
 import type { ExamTask, ExamVariant, OgeSection } from "@/content/types";
 import {
   isAutoTask,
@@ -22,7 +23,7 @@ import {
   type TaskAnswer,
 } from "@/lib/exam";
 import { plural } from "@/lib/format";
-import { itemHref, sectionHref } from "@/lib/progress";
+import { itemHrefFor, sectionHrefFor } from "@/lib/progress";
 import { primaryButtonClass, secondaryButtonClass } from "@/lib/styles";
 
 const OPTION_LETTERS = ["А", "Б", "В", "Г", "Д"] as const;
@@ -47,6 +48,18 @@ function formatUserAutoAnswer(task: ExamTask, answer: TaskAnswer | undefined): s
     }
     return answer.values.map((value) => value ?? "—").join("");
   }
+  if (task.type === "multi" && answer.type === "multi") {
+    if (answer.selected.length === 0) {
+      return "Нет ответа";
+    }
+    return [...answer.selected]
+      .sort((a, b) => a - b)
+      .map((index) => index + 1)
+      .join("");
+  }
+  if (task.type === "sequence" && answer.type === "sequence") {
+    return answer.order.length > 0 ? answer.order.join("") : "Нет ответа";
+  }
   if (task.type === "compare" && answer.type === "compare") {
     const same: number[] = [];
     const diff: number[] = [];
@@ -70,6 +83,18 @@ function formatCorrectAutoAnswer(task: ExamTask): string {
     return `${task.correct + 1} — ${task.options[task.correct]}`;
   }
   if (task.type === "matching") {
+    const variants = [task.correct, ...(task.alternateCorrect ?? [])].map((variant) =>
+      variant.join(""),
+    );
+    return [...new Set(variants)].join(" или ");
+  }
+  if (task.type === "multi") {
+    return [...task.correct]
+      .sort((a, b) => a - b)
+      .map((index) => index + 1)
+      .join("");
+  }
+  if (task.type === "sequence") {
     return task.correct.join("");
   }
   if (task.type === "compare") {
@@ -83,19 +108,55 @@ function formatCorrectAutoAnswer(task: ExamTask): string {
   return "";
 }
 
+function ResultTable({ header, rows }: { header: string[]; rows: string[][] }) {
+  return (
+    <div className="mt-2 overflow-x-auto rounded-lg border border-foreground/10">
+      <table className="w-full min-w-[360px] border-collapse text-left text-xs">
+        <thead>
+          <tr className="bg-foreground/[0.04] text-foreground/55">
+            {header.map((cell, index) => (
+              <th key={index} className="px-2.5 py-1.5 font-medium">
+                {cell}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, rowIndex) => (
+            <tr key={rowIndex} className="border-t border-foreground/10">
+              {row.map((cell, cellIndex) => (
+                <td key={cellIndex} className="px-2.5 py-1.5 text-foreground/65">
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function TaskPrompt({ task }: { task: ExamTask }) {
   if (task.type === "matching") {
     return (
       <div>
         <p className="whitespace-pre-line text-sm font-medium leading-relaxed">{task.prompt}</p>
-        <div className="mt-2 grid gap-2 text-xs leading-relaxed text-foreground/60 sm:grid-cols-2">
-          <div className="rounded-lg bg-foreground/[0.03] p-2.5">
-            {task.left.map((item, index) => (
-              <p key={index}>
-                {OPTION_LETTERS[index] ?? index + 1}) {item}
-              </p>
-            ))}
-          </div>
+        {task.table && <ResultTable header={task.table.header} rows={task.table.rows} />}
+        <div
+          className={`mt-2 grid gap-2 text-xs leading-relaxed text-foreground/60 ${
+            task.leftLabels ? "" : "sm:grid-cols-2"
+          }`}
+        >
+          {!task.leftLabels && (
+            <div className="rounded-lg bg-foreground/[0.03] p-2.5">
+              {task.left.map((item, index) => (
+                <p key={index}>
+                  {OPTION_LETTERS[index] ?? index + 1}) {item}
+                </p>
+              ))}
+            </div>
+          )}
           <div className="rounded-lg bg-foreground/[0.03] p-2.5">
             {task.right.map((item, index) => (
               <p key={index}>
@@ -103,6 +164,22 @@ function TaskPrompt({ task }: { task: ExamTask }) {
               </p>
             ))}
           </div>
+        </div>
+      </div>
+    );
+  }
+  if (task.type === "multi" || task.type === "sequence") {
+    const options = task.type === "multi" ? task.options : task.items;
+    return (
+      <div>
+        <p className="whitespace-pre-line text-sm font-medium leading-relaxed">{task.prompt}</p>
+        {task.table && <ResultTable header={task.table.header} rows={task.table.rows} />}
+        <div className="mt-2 flex flex-col gap-1 rounded-lg bg-foreground/[0.03] p-2.5 text-xs leading-relaxed text-foreground/60">
+          {options.map((item, index) => (
+            <p key={index}>
+              {index + 1}) {item}
+            </p>
+          ))}
         </div>
       </div>
     );
@@ -121,24 +198,35 @@ function TaskPrompt({ task }: { task: ExamTask }) {
       </div>
     );
   }
+  if (task.type === "fill" && task.table) {
+    return (
+      <div>
+        <p className="whitespace-pre-line text-sm font-medium leading-relaxed">{task.prompt}</p>
+        <ResultTable header={task.table.header} rows={task.table.rows} />
+      </div>
+    );
+  }
   return (
     <p className="whitespace-pre-line text-sm font-medium leading-relaxed">{task.prompt}</p>
   );
 }
 
 export default function ExamResultsView({
+  subjectId,
   variant,
   answers,
   summary,
   onSelfScore,
   onRestart,
 }: {
+  subjectId: SubjectId;
   variant: ExamVariant;
   answers: AnswersMap;
   summary: ExamScoreSummary;
   onSelfScore: (taskNumber: number, points: number) => void;
   onRestart: () => void;
 }) {
+  const subject = getSubject(subjectId);
   const [openCheck, setOpenCheck] = useState<Set<number>>(() => new Set());
 
   const extendedTasks = useMemo(
@@ -160,13 +248,13 @@ export default function ExamResultsView({
   const sectionRows = useMemo(() => {
     const rows = summary.bySection
       .map((entry) => {
-        const section = getSection(entry.section);
+        const section = subject.sections.find((item) => item.slug === entry.section);
         const ratio = entry.max > 0 ? entry.earned / entry.max : 0;
         return { ...entry, section, ratio };
       })
       .filter((entry): entry is typeof entry & { section: OgeSection } => Boolean(entry.section));
     return rows.sort((a, b) => a.ratio - b.ratio);
-  }, [summary.bySection]);
+  }, [summary.bySection, subject.sections]);
 
   const grade = summary.selfAssessed ? summary.grade : null;
   const totalPercent =
@@ -360,7 +448,7 @@ export default function ExamResultsView({
                 ? answer.selfScore
                 : null;
             const open = openCheck.has(task.number);
-            const section = getSection(task.section);
+            const section = subject.sections.find((item) => item.slug === task.section);
             const isFull = selfScore === task.points;
             const isZero = selfScore === 0;
 
@@ -398,6 +486,20 @@ export default function ExamResultsView({
                         : `${selfScore} / ${task.points} ${plural(task.points, "балл", "балла", "баллов")}`}
                     </span>
                   </div>
+
+                  {task.withReadingText && variant.readingText && (
+                    <details className="mt-3 rounded-xl border border-foreground/10 bg-background/70">
+                      <summary className="cursor-pointer list-none px-3.5 py-2.5 text-xs font-medium text-foreground/65 [&::-webkit-details-marker]:hidden">
+                        {variant.readingText.title} — показать текст
+                      </summary>
+                      <div className="flex flex-col gap-2 border-t border-foreground/10 px-3.5 py-3 text-xs leading-relaxed text-foreground/70">
+                        {variant.readingText.paragraphs.map((paragraph, index) => (
+                          <p key={index}>{paragraph}</p>
+                        ))}
+                        <p className="text-right text-foreground/45">{variant.readingText.source}</p>
+                      </div>
+                    </details>
+                  )}
 
                   <div className="mt-3">
                     <TaskPrompt task={task} />
@@ -486,7 +588,7 @@ export default function ExamResultsView({
 
                     {section && task.itemId && (
                       <Link
-                        href={itemHref(section.slug, task.itemId)}
+                        href={itemHrefFor(subject, section.slug, task.itemId)}
                         className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-indigo-600 underline decoration-indigo-500/30 underline-offset-2 dark:text-indigo-300"
                       >
                         Повторить тему {task.itemId} в чек-листе
@@ -512,12 +614,12 @@ export default function ExamResultsView({
         <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
           {sectionRows.map((row) => {
             const percent = Math.round(row.ratio * 100);
-            const index = OBSHCHESTVO_SECTIONS.findIndex((item) => item.slug === row.section.slug);
+            const index = subject.sections.findIndex((item) => item.slug === row.section.slug);
             const isWeakest = index === sectionRows.findIndex((item) => item.ratio === row.ratio) && row.ratio < 1;
             return (
               <Link
                 key={row.section.slug}
-                href={sectionHref(row.section.slug)}
+                href={sectionHrefFor(subject, row.section.slug)}
                 className="group rounded-2xl border border-foreground/10 bg-background/70 p-4 transition-colors hover:border-foreground/25 hover:bg-foreground/[0.025]"
               >
                 <div className="flex items-start justify-between gap-3">
@@ -573,7 +675,7 @@ export default function ExamResultsView({
             </p>
             <div className="mt-4 flex flex-col gap-3">
               {wrongAuto.map(({ task, score }) => {
-                const section = getSection(task.section);
+                const section = subject.sections.find((item) => item.slug === task.section);
                 const userAnswer = formatUserAutoAnswer(task, answers[task.number]);
                 const correctAnswer = formatCorrectAutoAnswer(task);
                 const unanswered = !score.answered;
@@ -616,7 +718,7 @@ export default function ExamResultsView({
                     </p>
                     {section && task.itemId && (
                       <Link
-                        href={itemHref(section.slug, task.itemId)}
+                        href={itemHrefFor(subject, section.slug, task.itemId)}
                         className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-indigo-600 underline decoration-indigo-500/30 underline-offset-2 dark:text-indigo-300"
                       >
                         Повторить тему {task.itemId} в чек-листе
@@ -642,13 +744,13 @@ export default function ExamResultsView({
           Пройти экзамен заново
         </button>
         <Link
-          href="/obshchestvo/trenirovka/"
+          href={`${subject.basePath}/trenirovka/`}
           className={`${secondaryButtonClass} rounded-full px-5 py-3`}
         >
           <TargetIcon className="h-4 w-4" />
           Тренировка по темам
         </Link>
-        <Link href="/" className={`${secondaryButtonClass} rounded-full px-5 py-3`}>
+        <Link href={`${subject.basePath}/`} className={`${secondaryButtonClass} rounded-full px-5 py-3`}>
           <ArrowLeftIcon className="h-4 w-4" />
           К обзору
         </Link>

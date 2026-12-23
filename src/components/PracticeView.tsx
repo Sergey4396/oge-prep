@@ -13,16 +13,13 @@ import {
   TargetIcon,
   XIcon,
 } from "@/components/icons";
-import {
-  OBSHCHESTVO_QUESTIONS,
-  OBSHCHESTVO_SECTIONS,
-  getSection,
-} from "@/content/obschestvo";
+import { getSubject } from "@/content/subjects";
+import type { SubjectConfig, SubjectId } from "@/content/subject";
 import type { PracticeQuestion } from "@/content/types";
 import { useTestResults } from "@/hooks/useTestResults";
 import { ACCENTS } from "@/lib/accents";
 import { formatCount, formatDate } from "@/lib/format";
-import { itemHref, sectionHref } from "@/lib/progress";
+import { itemHrefFor, sectionHrefFor } from "@/lib/progress";
 import { primaryButtonClass, secondaryButtonClass } from "@/lib/styles";
 
 const OPTION_LETTERS = ["А", "Б", "В", "Г", "Д"] as const;
@@ -61,22 +58,22 @@ function shuffle<T>(items: T[]): T[] {
   return result;
 }
 
-function createSession(scope: string): PracticeSession | null {
+function createSession(scope: string, subject: SubjectConfig): PracticeSession | null {
   let title: string;
   let pool: PracticeQuestion[];
   let count: number;
 
   if (scope === MIXED_SCOPE) {
     title = "Смешанная тренировка";
-    pool = OBSHCHESTVO_QUESTIONS;
+    pool = subject.questions;
     count = MIXED_COUNT;
   } else {
-    const section = getSection(scope);
+    const section = subject.sections.find((item) => item.slug === scope);
     if (!section) {
       return null;
     }
     title = section.title;
-    pool = OBSHCHESTVO_QUESTIONS.filter((question) => question.section === section.slug);
+    pool = subject.questions.filter((question) => question.section === section.slug);
     count = SECTION_COUNT;
   }
 
@@ -124,15 +121,16 @@ function getResultFeedback(percent: number): { title: string; text: string; tone
   };
 }
 
-export default function PracticeView() {
-  const { results, loaded: resultsLoaded, addResult } = useTestResults();
+export default function PracticeView({ subjectId }: { subjectId: SubjectId }) {
+  const subject = getSubject(subjectId);
+  const { results, loaded: resultsLoaded, addResult } = useTestResults(subjectId);
   const [session, setSession] = useState<PracticeSession | null>(null);
   const [summary, setSummary] = useState<PracticeSummary | null>(null);
   const [confirmExit, setConfirmExit] = useState(false);
   const feedbackRef = useRef<HTMLDivElement>(null);
 
   function beginPractice(scope: string) {
-    const next = createSession(scope);
+    const next = createSession(scope, subject);
     if (!next) {
       return;
     }
@@ -141,7 +139,7 @@ export default function PracticeView() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  // Переход из раздела чек-листа: /obshchestvo/trenirovka/?section=slug — сразу начинаем тренировку.
+  // Переход из раздела чек-листа: <предмет>/trenirovka/?section=slug — сразу начинаем тренировку.
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const params = new URLSearchParams(window.location.search);
@@ -149,14 +147,14 @@ export default function PracticeView() {
       if (!scope) {
         return;
       }
-      const next = createSession(scope);
+      const next = createSession(scope, subject);
       if (next) {
         setSummary(null);
         setSession(next);
       }
     }, 0);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [subject]);
 
   // После выбора ответа плавно показываем разбор.
   useEffect(() => {
@@ -239,7 +237,7 @@ export default function PracticeView() {
   };
 
   return (
-    <PageShell active="practice">
+    <PageShell active="practice" subjectId={subjectId}>
       {confirmExit && (
         <ConfirmDialog
           title="Прервать тренировку?"
@@ -265,7 +263,7 @@ export default function PracticeView() {
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-foreground/65 sm:text-base">
             Короткие тесты с мгновенной проверкой и разбором. Вопросы каждый раз
             перемешиваются, поэтому одну и ту же тренировку можно проходить сколько угодно
-            раз. Всего в банке {formatCount(OBSHCHESTVO_QUESTIONS.length, "задание", "задания", "заданий")}.
+            раз. Всего в банке {formatCount(subject.questions.length, "задание", "задания", "заданий")}.
           </p>
 
           <button
@@ -300,9 +298,9 @@ export default function PracticeView() {
 
           <h2 className="mt-8 text-lg font-semibold tracking-tight">Тренировка по разделу</h2>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            {OBSHCHESTVO_SECTIONS.map((section) => {
+            {subject.sections.map((section) => {
               const accent = ACCENTS[section.accent];
-              const pool = OBSHCHESTVO_QUESTIONS.filter(
+              const pool = subject.questions.filter(
                 (question) => question.section === section.slug,
               );
               const last = lastResultFor(section.slug);
@@ -357,6 +355,7 @@ export default function PracticeView() {
       {session && !summary && (
         <PracticeRunner
           session={session}
+          subject={subject}
           feedbackRef={feedbackRef}
           onExit={requestExit}
           onChoose={chooseOption}
@@ -368,6 +367,7 @@ export default function PracticeView() {
       {session && summary && (
         <PracticeResult
           summary={summary}
+          subject={subject}
           onRetry={() => beginPractice(summary.scope)}
           onReset={resetToList}
         />
@@ -385,12 +385,14 @@ function loadedLastMixed(
 
 function PracticeRunner({
   session,
+  subject,
   feedbackRef,
   onExit,
   onChoose,
   onNext,
 }: {
   session: PracticeSession;
+  subject: SubjectConfig;
   feedbackRef: RefObject<HTMLDivElement | null>;
   onExit: () => void;
   onChoose: (optionIndex: number) => void;
@@ -403,8 +405,8 @@ function PracticeRunner({
   const answered = session.selected !== null;
   const isCorrect = session.selected === question.correct;
   const isLast = session.index + 1 >= session.questions.length;
-  const section = getSection(question.section);
-  const accent = section ? ACCENTS[section.accent] : ACCENTS.indigo;
+  const section = subject.sections.find((item) => item.slug === question.section);
+  const accent = section ? ACCENTS[section.accent] : ACCENTS[subject.accent];
   const correctCount = session.answers.filter(
     (item) => item.selected === item.question.correct,
   ).length;
@@ -523,7 +525,7 @@ function PracticeRunner({
                 {question.explanation}
               </p>
               <Link
-                href={itemHref(question.section, question.itemId)}
+                href={itemHrefFor(subject, question.section, question.itemId)}
                 target="_blank"
                 rel="noreferrer"
                 className={`mt-2.5 inline-flex items-center gap-1 text-xs font-medium underline decoration-current/30 underline-offset-2 ${accent.text}`}
@@ -559,10 +561,12 @@ function PracticeRunner({
 
 function PracticeResult({
   summary,
+  subject,
   onRetry,
   onReset,
 }: {
   summary: PracticeSummary;
+  subject: SubjectConfig;
   onRetry: () => void;
   onReset: () => void;
 }) {
@@ -631,14 +635,14 @@ function PracticeResult({
               </button>
               {summary.scope !== MIXED_SCOPE && (
                 <Link
-                  href={sectionHref(summary.scope)}
+                  href={sectionHrefFor(subject, summary.scope)}
                   className={`${secondaryButtonClass} rounded-full px-5`}
                 >
                   К чек-листу раздела
                 </Link>
               )}
               <Link
-                href="/obshchestvo/ekzamen/"
+                href={`${subject.basePath}/ekzamen/`}
                 className={`${secondaryButtonClass} rounded-full px-5`}
               >
                 <ExamIcon className="h-4 w-4" />
@@ -664,8 +668,10 @@ function PracticeResult({
         ) : (
           <div className="mt-3 flex flex-col gap-3">
             {summary.mistakes.map((mistake, index) => {
-              const section = getSection(mistake.question.section);
-              const accent = section ? ACCENTS[section.accent] : ACCENTS.indigo;
+              const section = subject.sections.find(
+                (item) => item.slug === mistake.question.section,
+              );
+              const accent = section ? ACCENTS[section.accent] : ACCENTS[subject.accent];
               return (
                 <article
                   key={`${mistake.question.id}-${index}`}
@@ -701,7 +707,7 @@ function PracticeResult({
                     {mistake.question.explanation}
                   </p>
                   <Link
-                    href={itemHref(mistake.question.section, mistake.question.itemId)}
+                    href={itemHrefFor(subject, mistake.question.section, mistake.question.itemId)}
                     className={`mt-3 inline-flex items-center gap-1 text-xs font-medium underline decoration-current/30 underline-offset-2 ${accent.text}`}
                   >
                     Повторить тему {mistake.question.itemId} в чек-листе

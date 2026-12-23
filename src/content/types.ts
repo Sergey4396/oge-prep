@@ -1,5 +1,4 @@
-// Общие типы контента ОГЭ. Сейчас предмет один — обществознание,
-// но структура готова к добавлению других предметов (история, русский язык и т. д.).
+// Общие типы контента ОГЭ (обществознание, история и будущие предметы).
 
 export type Accent =
   | "sky"
@@ -71,22 +70,63 @@ export type ExamChoiceTask = {
   explanation: string;
 };
 
+export type ExamTableData = { header: string[]; rows: string[][] };
+
 export type ExamMatchingTask = {
   number: number;
   type: "matching";
   section: string;
   itemId?: string;
   points: number;
-  /** Максимум баллов при одной ошибке (задание 15 — 1 балл). */
+  /** Сколько баллов начисляется, если неверна ровно одна позиция. */
   partialPoints?: number;
   prompt: string;
+  /** Таблица или данные к условию (например, бюджет или результаты опроса). */
+  table?: ExamTableData;
   leftTitle: string;
   rightTitle: string;
-  /** Элементы левого столбца в порядке А, Б, В, Г, Д. */
+  /** Элементы левого столбца (по умолчанию нумеруются А, Б, В, Г, Д, Е). */
   left: string[];
+  /** Свои подписи для строк левого столбца (например, «Тезис 1», «Факт 1»). */
+  leftLabels?: string[];
   /** Элементы правого столбца в порядке 1, 2, 3… */
   right: string[];
   /** Правильный номер (1-based) для каждого элемента left. */
+  correct: number[];
+  /** Другие допустимые последовательности ответа (например, 3412 для задания 6 ОГЭ по истории). */
+  alternateCorrect?: number[][];
+  explanation: string;
+};
+
+/** Задание с выбором нескольких правильных ответов (например, два из пяти). */
+export type ExamMultiChoiceTask = {
+  number: number;
+  type: "multi";
+  section: string;
+  itemId?: string;
+  points: number;
+  /** Балл при одной ошибке / одном пропуске / одном лишнем выбранном варианте. */
+  partialPoints?: number;
+  prompt: string;
+  table?: ExamTableData;
+  options: string[];
+  /** Индексы правильных вариантов (с нуля). */
+  correct: number[];
+  explanation: string;
+};
+
+/** Задание на расположение событий в хронологической последовательности. */
+export type ExamSequenceTask = {
+  number: number;
+  type: "sequence";
+  section: string;
+  itemId?: string;
+  points: number;
+  prompt: string;
+  table?: ExamTableData;
+  /** Элементы в том порядке, в каком они пронумерованы в задании. */
+  items: string[];
+  /** Правильный порядок: номера элементов (1-based) в нужной последовательности. */
   correct: number[];
   explanation: string;
 };
@@ -115,7 +155,7 @@ export type ExamFillTask = {
   itemId?: string;
   points: number;
   prompt: string;
-  table?: { header: string[]; rows: string[][] };
+  table?: ExamTableData;
   accepted: string[];
   explanation: string;
 };
@@ -133,7 +173,7 @@ export type ExamExtendedTask = {
   points: number;
   prompt: string;
   /** Таблица к условию (например, результаты опроса в задании 12). */
-  table?: { header: string[]; rows: string[][] };
+  table?: ExamTableData;
   /** Эталонный ответ и указания по оцениванию. */
   reference: string[];
   /** Критерии: от максимального балла к нулю. */
@@ -145,6 +185,8 @@ export type ExamExtendedTask = {
 export type ExamTask =
   | ExamChoiceTask
   | ExamMatchingTask
+  | ExamMultiChoiceTask
+  | ExamSequenceTask
   | ExamCompareTask
   | ExamFillTask
   | ExamExtendedTask;
@@ -162,8 +204,10 @@ export type ExamVariant = {
   description: string;
   timeMinutes: number;
   maxPoints: number;
-  /** Текст для заданий 21–24. */
+  /** Общий текст-источник для заданий с флагом withReadingText (например, 21–24 или 18–20). */
   readingText?: ReadingText;
+  /** Что внутри варианта — список тезисов на стартовом экране экзамена. */
+  notes?: string[];
   tasks: ExamTask[];
   /** Шкала перевода первичных баллов в оценку (рекомендации Рособрнадзора на 2026 год). */
   scale: Array<{ grade: number; min: number; max: number }>;

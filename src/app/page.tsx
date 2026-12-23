@@ -1,5 +1,5 @@
-import Dashboard from "@/components/Dashboard";
+import HomeHub from "@/components/HomeHub";
 
 export default function HomePage() {
-  return <Dashboard />;
+  return <HomeHub />;
 }

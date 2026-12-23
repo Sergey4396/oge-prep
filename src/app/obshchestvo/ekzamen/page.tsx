@@ -8,5 +8,5 @@ export const metadata: Metadata = {
 };
 
 export default function ExamPage() {
-  return <ExamView />;
+  return <ExamView subjectId="obshchestvo" />;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import PageShell from "@/components/PageShell";
 import {
@@ -12,13 +12,14 @@ import {
   LightbulbIcon,
   TargetIcon,
 } from "@/components/icons";
-import { OBSHCHESTVO_SECTIONS, getSection } from "@/content/obschestvo";
+import { getSubject } from "@/content/subjects";
+import type { SubjectId } from "@/content/subject";
 import type { OgeItem } from "@/content/types";
 import { useChecklistProgress } from "@/hooks/useChecklistProgress";
 import { ACCENTS } from "@/lib/accents";
 import { CONFIDENCE_LABELS, countMarks, type Confidence } from "@/lib/checklist";
 import { primaryButtonClass, secondaryButtonClass } from "@/lib/styles";
-import { itemAnchor, sectionHref } from "@/lib/progress";
+import { itemAnchor, sectionHrefFor } from "@/lib/progress";
 
 const MARK_CHOICES: Array<{
   value: Confidence;
@@ -228,53 +229,59 @@ function SectionItemCard({
   );
 }
 
-export default function SectionView({ slug }: { slug: string }) {
-  const section = getSection(slug);
-  const { marks, loaded, setConfidence } = useChecklistProgress();
+export default function SectionView({
+  subjectId,
+  slug,
+}: {
+  subjectId: SubjectId;
+  slug: string;
+}) {
+  const subject = getSubject(subjectId);
+  const section = subject.sections.find((item) => item.slug === slug);
+  const { marks, loaded, setConfidence } = useChecklistProgress(subjectId);
   const [openIds, setOpenIds] = useState<Set<string>>(() => new Set());
-
-  const applyHash = useCallback(() => {
-    if (!section || typeof window === "undefined") {
-      return;
-    }
-    const hash = decodeURIComponent(window.location.hash.replace(/^#/, ""));
-    if (!hash) {
-      return;
-    }
-    const item = section.items.find((candidate) => itemAnchor(candidate.id) === hash);
-    if (!item) {
-      return;
-    }
-    setOpenIds((previous) => {
-      if (previous.has(item.id)) {
-        return previous;
-      }
-      const next = new Set(previous);
-      next.add(item.id);
-      return next;
-    });
-    window.setTimeout(() => {
-      const element = document.getElementById(hash);
-      if (element) {
-        element.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
-    }, 80);
-  }, [section]);
 
   // При открытии страницы (в том числе по ссылке из тренировки) разворачиваем пункт из якоря.
   useEffect(() => {
+    const currentSection = getSubject(subjectId).sections.find((item) => item.slug === slug);
+    if (!currentSection) {
+      return;
+    }
+    const applyHash = () => {
+      const hash = decodeURIComponent(window.location.hash.replace(/^#/, ""));
+      if (!hash) {
+        return;
+      }
+      const item = currentSection.items.find((candidate) => itemAnchor(candidate.id) === hash);
+      if (!item) {
+        return;
+      }
+      setOpenIds((previous) => {
+        if (previous.has(item.id)) {
+          return previous;
+        }
+        const next = new Set(previous);
+        next.add(item.id);
+        return next;
+      });
+      window.setTimeout(() => {
+        const element = document.getElementById(hash);
+        if (element) {
+          element.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      }, 80);
+    };
     const timer = window.setTimeout(applyHash, 0);
-    return () => window.clearTimeout(timer);
-  }, [applyHash]);
-
-  useEffect(() => {
     window.addEventListener("hashchange", applyHash);
-    return () => window.removeEventListener("hashchange", applyHash);
-  }, [applyHash]);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("hashchange", applyHash);
+    };
+  }, [subjectId, slug]);
 
-  const counts = useMemo(
-    () => countMarks(marks, section ? section.items.map((item) => item.id) : []),
-    [marks, section],
+  const counts = countMarks(
+    marks,
+    section ? section.items.map((item) => item.id) : [],
   );
 
   if (!section) {
@@ -282,9 +289,9 @@ export default function SectionView({ slug }: { slug: string }) {
   }
 
   const accent = ACCENTS[section.accent];
-  const sectionIndex = OBSHCHESTVO_SECTIONS.findIndex((item) => item.slug === section.slug);
-  const prevSection = OBSHCHESTVO_SECTIONS[sectionIndex - 1];
-  const nextSection = OBSHCHESTVO_SECTIONS[sectionIndex + 1];
+  const sectionIndex = subject.sections.findIndex((item) => item.slug === section.slug);
+  const prevSection = subject.sections[sectionIndex - 1];
+  const nextSection = subject.sections[sectionIndex + 1];
   const allOpen = openIds.size === section.items.length;
   const total = counts.total;
   const solidW = total > 0 ? (counts.solid / total) * 100 : 0;
@@ -312,18 +319,18 @@ export default function SectionView({ slug }: { slug: string }) {
   };
 
   return (
-    <PageShell active="overview">
+    <PageShell active="overview" subjectId={subjectId}>
       <div className="oge-rise">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
-            href="/"
+            href={`${subject.basePath}/`}
             className="inline-flex items-center gap-2 text-sm text-foreground/60 transition-colors hover:text-foreground"
           >
             <ArrowLeftIcon className="h-4 w-4" />
             Все темы
           </Link>
           <span className="text-xs text-foreground/45">
-            Раздел {sectionIndex + 1} из {OBSHCHESTVO_SECTIONS.length}
+            Раздел {sectionIndex + 1} из {subject.sections.length}
           </span>
         </div>
 
@@ -356,14 +363,14 @@ export default function SectionView({ slug }: { slug: string }) {
 
             <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
               <Link
-                href={`/obshchestvo/trenirovka/?section=${section.slug}`}
+                href={`${subject.basePath}/trenirovka/?section=${section.slug}`}
                 className={`${primaryButtonClass} rounded-full px-5`}
               >
                 <TargetIcon className="h-4 w-4" />
                 Тренировка по разделу
               </Link>
               <Link
-                href="/obshchestvo/ekzamen/"
+                href={`${subject.basePath}/ekzamen/`}
                 className={`${secondaryButtonClass} rounded-full px-5`}
               >
                 <ExamIcon className="h-4 w-4" />
@@ -437,7 +444,7 @@ export default function SectionView({ slug }: { slug: string }) {
         <nav className="mt-8 grid gap-3 sm:grid-cols-2" aria-label="Соседние разделы">
           {prevSection ? (
             <Link
-              href={sectionHref(prevSection.slug)}
+              href={sectionHrefFor(subject, prevSection.slug)}
               className="group flex items-center gap-3 rounded-2xl border border-foreground/10 bg-background/70 p-4 transition-colors hover:border-foreground/25 hover:bg-foreground/[0.025]"
             >
               <ArrowLeftIcon className="h-4 w-4 shrink-0 text-foreground/40 transition-transform group-hover:-translate-x-0.5" />
@@ -453,7 +460,7 @@ export default function SectionView({ slug }: { slug: string }) {
           )}
           {nextSection && (
             <Link
-              href={sectionHref(nextSection.slug)}
+              href={sectionHrefFor(subject, nextSection.slug)}
               className="group flex items-center justify-end gap-3 rounded-2xl border border-foreground/10 bg-background/70 p-4 text-right transition-colors hover:border-foreground/25 hover:bg-foreground/[0.025]"
             >
               <span className="min-w-0">
@@ -468,7 +475,7 @@ export default function SectionView({ slug }: { slug: string }) {
         </nav>
 
         <p className="mt-8 text-center text-xs text-foreground/40">
-          Пунктов в разделе: {section.items.length}. Материал соответствует кодификатору ОГЭ 2026.
+          Пунктов в разделе: {section.items.length}. Материал соответствует кодификатору ОГЭ {subject.year}.
         </p>
       </div>
     </PageShell>
