@@ -141,9 +141,19 @@ npm run build
 CI должны быть заданы до сборки. После публикации не забудьте добавить домен в Supabase
 Authentication → URL Configuration.
 
-Для этого проекта репозиторий и приложение Timeweb ещё не создавались — при необходимости
-настройте деплой так же, как у `familyMoney` (`npm ci --include=dev && npm run build`,
-каталог публикации `/out`).
+### Продовый деплой (Timeweb Cloud App Platform)
+
+- Репозиторий: `https://github.com/Sergey4396/oge-prep` (ветка `main`)
+- Приложение Timeweb Cloud: `oge-prep` (App Platform, тип `frontend`, фреймворк `next.js`,
+  Node 22, `index_dir: /out`, тариф «Frontend app request preset MSK», проект «Общий проект»).
+  ID приложения: `315587`.
+- Сайт: `https://sergey4396-oge-prep-f907.twc1.net`
+- Команда сборки на стороне Timeweb: `npm ci --include=dev && npm run build`.
+  Переменные `NEXT_PUBLIC_SUPABASE_URL` и `NEXT_PUBLIC_SUPABASE_ANON_KEY` заданы в настройках
+  приложения в Timeweb.
+- Автодеплой выключен: после пуша в `main` нужно запустить деплой в панели App Platform
+  или через API: `POST /api/v1/apps/315587/deploy` с `commit_sha` последнего коммита.
+- Миграция `20261223000000_oge_prep.sql` применена в общем проекте Supabase.
 
 ## Проверки
 
