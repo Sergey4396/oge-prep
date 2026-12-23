@@ -35,5 +35,5 @@ export default async function SectionPage({
   if (!section) {
     notFound();
   }
-  return <SectionView slug={section.slug} />;
+  return <SectionView key={section.slug} slug={section.slug} />;
 }

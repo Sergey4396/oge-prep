@@ -239,8 +239,8 @@ export default function ExamIntro({
         <section className="rounded-2xl border border-foreground/10 bg-background/75 p-5">
           <h2 className="text-base font-semibold tracking-tight">Шкала оценивания</h2>
           <p className="mt-1 text-xs leading-relaxed text-foreground/50">
-            Ориентировочное соответствие первичных баллов отметке. Итоговая шкала
-            устанавливается региональными органами управления образованием.
+            Шкала Рособрнадзора для ОГЭ-2026 (письмо от 25.02.2026 № 02-20). Регионы вправе
+            уточнять границы отметок, поэтому перед экзаменом проверьте местный порядок.
           </p>
           <div className="mt-3 flex flex-col gap-1.5">
             {[...variant.scale].reverse().map((band) => (

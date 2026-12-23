@@ -271,7 +271,7 @@ export default function ExamInfoView() {
           <div className="mt-4 grid gap-3 lg:grid-cols-[1fr_1.1fr]">
             <div className="rounded-2xl border border-foreground/10 bg-background/75 p-5">
               <p className="text-xs font-medium uppercase tracking-wider text-foreground/45">
-                Ориентировочное соответствие
+                Шкала Рособрнадзора на 2026 год
               </p>
               <div className="mt-3 flex flex-col gap-1.5">
                 {[...MAIN_EXAM.scale].reverse().map((band) => (
@@ -302,9 +302,10 @@ export default function ExamInfoView() {
                 ))}
               </div>
               <p className="mt-3 text-xs leading-relaxed text-foreground/45">
-                Итоговая шкала перевода первичных баллов в отметку ежегодно устанавливается
-                региональными органами управления образованием. Ориентируйтесь на неё как на
-                поддержку, а не как на официальный документ.
+                Шкала соответствует рекомендациям Рособрнадзора на 2026 год (письмо от
+                25.02.2026 № 02-20). Региональные органы управления образованием вправе
+                уточнять границы отметок — перед экзаменом проверьте местный порядок.
+                Рекомендуемый минимальный балл для отбора в профильные классы — 29.
               </p>
             </div>
             <div className="rounded-2xl border border-foreground/10 bg-background/75 p-5">

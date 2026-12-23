@@ -165,6 +165,6 @@ export type ExamVariant = {
   /** Текст для заданий 21–24. */
   readingText?: ReadingText;
   tasks: ExamTask[];
-  /** Шкала перевода первичных баллов в оценку (ориентировочная). */
+  /** Шкала перевода первичных баллов в оценку (рекомендации Рособрнадзора на 2026 год). */
   scale: Array<{ grade: number; min: number; max: number }>;
 };

@@ -103,6 +103,11 @@ for (const b of exam.scale) for (let p = b.min; p <= b.max; p++) { if (covered.h
 for (let p = 0; p <= exam.maxPoints; p++) if (!covered.has(p)) errors.push(`scale missing ${p}`);
 const extNums = tasks.filter(t => t.type === "extended").map(t => t.number).sort((a,b)=>a-b).join(",");
 if (extNums !== "1,5,6,12,21,22,23,24") errors.push(`extended task numbers: ${extNums}`);
+// Шкала Рособрнадзора на 2026 год (письмо от 25.02.2026 № 02-20).
+const scaleStr = [...exam.scale].sort((a, b) => a.grade - b.grade).map((b) => `${b.grade}:${b.min}-${b.max}`).join("|");
+if (scaleStr !== "2:0-13|3:14-23|4:24-31|5:32-37") errors.push(`unexpected 2026 scale: ${scaleStr}`);
+const fill20 = tasks.find((t) => t.number === 20);
+if (!fill20?.accepted?.includes("распоряжение")) errors.push("task 20: expected answer «распоряжение»");
 
 if (errors.length) { console.error("ERRORS:\n" + errors.join("\n")); process.exit(1); }
 console.log("ALL CONTENT CHECKS PASSED");

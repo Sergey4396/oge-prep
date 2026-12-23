@@ -269,7 +269,7 @@ export default function ExamResultsView({
                             : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
                     }`}
                   >
-                    Оценка «{grade}» · ориентировочно
+                    Оценка «{grade}» · шкала 2026
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-2 rounded-full bg-amber-500/12 px-4 py-1.5 text-sm font-medium text-amber-700 dark:text-amber-300">
