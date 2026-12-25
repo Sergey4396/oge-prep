@@ -1,8 +1,8 @@
 # ОГЭ-тренажёр: обществознание и история
 
 Веб-приложение для подготовки к ОГЭ по школьным предметам. Сделано по той же схеме,
-что и `eng app` / «Семейный бюджет»:
-**Next.js 16 (статический экспорт) + React 19 + TypeScript + Tailwind CSS 4 + Supabase (Auth + Postgres + RLS)**.
+что и «Семейный бюджет» / «Семейные планы»:
+**Next.js 16 (статический экспорт) + React 19 + TypeScript + Tailwind CSS 4 + собственный API (Express) + PostgreSQL 16 на Timeweb Cloud**.
 
 Сейчас в приложении два предмета для 9 класса (материалы ФИПИ 2026 года):
 
@@ -47,8 +47,10 @@
 - **Страница «Об экзамене»** для каждого предмета: структура КИМ 2026, типы заданий,
   шкала оценивания Рособрнадзора, темы кодификатора, советы и ссылки на документы ФИПИ.
 - **Аккаунт и синхронизация.** Без регистрации прогресс хранится в браузере
-  (`localStorage`). После входа или регистрации прогресс переносится в профиль Supabase
-  и доступен на других устройствах. Аккаунт общий для обоих предметов.
+  (`localStorage`). После входа или регистрации прогресс переносится в профиль на
+  собственном API (PostgreSQL на Timeweb Cloud) и доступен на других устройствах.
+  Аккаунт общий для обоих предметов; авторизация по email и паролю (bcrypt + серверные
+  сессии).
 - **Тёмная тема** автоматически по системной настройке, мобильная вёрстка с нижней
   навигацией.
 
@@ -111,23 +113,29 @@ src/
     obschestvo/                        разделы, вопросы, экзамен, index с SubjectConfig
     istoriya/                          разделы, вопросы, экзамен, dates.ts (даты), index с SubjectConfig
   hooks/
-    useChecklistProgress.ts            отметки чек-листа: localStorage + Supabase
-    useTestResults.ts                  результаты: localStorage + Supabase
+    useChecklistProgress.ts            отметки чек-листа: localStorage + API
+    useTestResults.ts                  результаты: localStorage + API
   lib/
-    supabase.ts, checklist.ts, progress.ts, exam.ts (подсчёт баллов),
+    apiClient.ts, api.ts, checklist.ts, progress.ts, exam.ts (подсчёт баллов),
     subjectStorage.ts, accents.ts, format.ts, ids.ts, styles.ts, errors.ts
-supabase/migrations/20261223000000_oge_prep.sql   таблицы oge_*, RLS-политики
-tools/validate-content.mts                         проверка контента обоих предметов
+server/
+  src/
+    index.ts, config.ts, db.ts, auth.ts, http.ts, schema.ts
+    routes/auth.ts                     регистрация, вход, выход, /me
+    routes/progress.ts                 чек-лист и результаты тренировок/экзаменов
+  package.json, tsconfig.json
+supabase/migrations/                    прежняя SQL-миграция (архив, не используется)
+tools/validate-content.mts              проверка контента обоих предметов
 ```
 
-### Как хранятся данные в общей базе
+### Как хранятся данные
 
 Оба предмета используют одни и те же таблицы `oge_checklist_progress` и
-`oge_test_results` в общем проекте Supabase (с `eng app` и «Семейным бюджетом»).
-Чтобы предметы не пересекались:
+`oge_test_results` в собственной базе `oge_prep` на Timeweb Cloud. Чтобы предметы
+не пересекались, в `item_id` и `scope` сохранены прежние префиксы:
 
-- **обществознание** — прежние `item_id` (`1.1`) и `scope` (`kultura`, `mixed`,
-  `demo-2026`) без префикса; локальные ключи `oge-app:checklist-progress:v1`,
+- **обществознание** — `item_id` (`1.1`) и `scope` (`kultura`, `mixed`, `demo-2026`)
+  без префикса; локальные ключи `oge-app:checklist-progress:v1`,
   `oge-app:test-results:v1`, `oge-app:exam-draft:v1`;
 - **история** — `item_id` и `scope` с префиксом `history:` (например,
   `history:1.1`, `history:ot-rusi-k-rossii`, `history:history-demo-2026`);
@@ -135,52 +143,46 @@ tools/validate-content.mts                         проверка контен
   `oge-app:istoriya:test-results:v1`, `oge-app:istoriya:exam-draft:v1`.
 
 Хуки `useChecklistProgress(subjectId)` и `useTestResults(subjectId)` сами добавляют и
-снимают префикс, а также фильтруют чужие строки при загрузке. RLS-политики прежние:
-пользователь видит и изменяет только свои строки. **Новая SQL-миграция для истории не
-требуется** — достаточно уже применённой `20261223000000_oge_prep.sql`.
+снимают префикс, а также фильтруют чужие строки при загрузке. Доступ к строкам проверяет
+API по токену сессии: пользователь видит и изменяет только свои данные.
 
 ## Запуск
 
+Нужны Node.js 22+ и PostgreSQL (локальный или удалённый).
+
 ```bash
 npm install
-npm run dev
+npm install --prefix server
 ```
 
-Приложение откроется на `http://localhost:3000`. Файл `.env.local` уже создан (URL и anon
-ключ общего проекта). Если переносите проект, скопируйте `.env.example` в `.env.local` и
-укажите свои значения:
+Фронтенд — `.env.local` (см. `.env.example`):
 
 ```env
-NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+NEXT_PUBLIC_API_URL=http://localhost:4300
 ```
 
-## База данных (Supabase)
+Бэкенд — `server/.env.local` (см. `server/.env.example`):
 
-Миграция `supabase/migrations/20261223000000_oge_prep.sql` уже применена в общем проекте:
-созданы `oge_checklist_progress` и `oge_test_results`, включён RLS. Если разворачиваете
-проект на новой базе — выполните файл в SQL Editor (миграция идемпотентна).
+```env
+DATABASE_URL=postgresql://oge_admin:password@127.0.0.1:5432/oge_prep
+DATABASE_SSL=disable
+PORT=4300
+CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+SESSION_TTL_DAYS=90
+```
 
-В настройках Supabase **Authentication → URL Configuration** адрес сайта должен быть
-указан в **Site URL / Redirect URLs**, если включено подтверждение email. Сейчас в общем
-проекте подтверждение email отключено (`mailer_autoconfirm`), поэтому регистрация сразу
-входит в аккаунт.
+Запуск в двух терминалах:
 
-> В `.env.local` хранится только `NEXT_PUBLIC_SUPABASE_ANON_KEY` (публичный anon-ключ,
-> доступ ограничен RLS). Никогда не кладите в `NEXT_PUBLIC_*` ключ `service_role`.
+```bash
+npm run dev:api     # API на http://localhost:4300, схема создастся сама
+npm run dev         # фронтенд на http://localhost:3000
+```
+
+Проверка API: `curl http://localhost:4300/health` → `{"ok":true}`.
 
 ## Сборка и деплой
 
-```bash
-npm run build
-```
-
-Статический сайт появится в `out/` — его можно выложить на обычный статический хостинг
-(Timeweb Cloud App Platform, GitHub Pages, Netlify и т. п.). Переменные `NEXT_PUBLIC_*`
-вшиваются в сборку на этапе `npm run build`, поэтому `.env.local` или переменные окружения
-CI должны быть заданы до сборки.
-
-### Продовый деплой (Timeweb Cloud App Platform)
+### Продовый фронтенд (Timeweb Cloud App Platform)
 
 - Репозиторий: `https://github.com/Sergey4396/oge-prep` (ветка `main`)
 - Приложение Timeweb Cloud: `oge-prep` (App Platform, тип `frontend`, фреймворк `next.js`,
@@ -188,19 +190,55 @@ CI должны быть заданы до сборки.
   ID приложения: `315587`.
 - Сайт: `https://sergey4396-oge-prep-f907.twc1.net`
   - обществознание: `/obshchestvo/`
-- история: `/istoriya/`, тренировка по датам — `/istoriya/daty/`
+  - история: `/istoriya/`, тренировка по датам — `/istoriya/daty/`
 - Команда сборки на стороне Timeweb: `npm ci --include=dev && npm run build`.
-  Переменные `NEXT_PUBLIC_SUPABASE_URL` и `NEXT_PUBLIC_SUPABASE_ANON_KEY` заданы в настройках
-  приложения в Timeweb.
+  В настройках приложения задана переменная
+  `NEXT_PUBLIC_API_URL=https://oge.109.73.194.197.sslip.io`.
 - Автодеплой выключен: после пуша в `main` нужно запустить деплой в панели App Platform
   или через API: `POST /api/v1/apps/315587/deploy` с `commit_sha` последнего коммита.
+
+### API и PostgreSQL (сервер Timeweb Cloud)
+
+Сервер `Honest Linnet` (`109.73.194.197`, Ubuntu 24.04, 1 CPU / 1 ГБ RAM / 15 ГБ), на
+котором также работают API «Семейного бюджета» и «Семейных планов».
+
+- PostgreSQL 16 слушает только `127.0.0.1:5432`, база `oge_prep`, пользователь
+  `oge_admin`; пароль хранится вне репозитория (в `/etc/oge-prep-api.env` и локальном
+  `~/.config/timeweb/oge-prep-db.json`).
+- API: `/opt/oge-prep-api` (собранный `server/dist`, production `node_modules`),
+  systemd-юнит `oge-prep-api`, порт `127.0.0.1:4300`, ограничение памяти `MemoryMax=256M`,
+  переменные в `/etc/oge-prep-api.env`.
+- HTTPS: Caddy (`/etc/caddy/Caddyfile`) проксирует
+  `https://oge.109.73.194.197.sslip.io` на `127.0.0.1:4300`, сертификат Let's Encrypt
+  выпускается и продлевается автоматически.
+- Бэкап: `/usr/local/sbin/oge-db-backup.sh` по cron в 03:37
+  (`/etc/cron.d/oge-prep-backup`), сжатые дампы `pg_dump` лежат в `/var/backups/oge-prep`
+  14 дней.
+- Обновление API вручную: `npm run build:api`, затем скопировать `server/dist`,
+  `server/package*.json` в `/opt/oge-prep-api`, выполнить `npm ci --omit=dev` и
+  `systemctl restart oge-prep-api`.
+
+Статический фронтенд можно собрать локально (`npm run build` → `out/`) и выложить на
+обычный статический хостинг. Переменные `NEXT_PUBLIC_*` вшиваются в сборку на этапе
+`npm run build`, поэтому `.env.local` или переменные окружения CI должны быть заданы до
+сборки.
+
+### Перенос данных из старой версии Supabase
+
+Прежняя база Supabase осталась нетронутой как архив; приложение больше к ней не
+обращается. Гостевой прогресс, сохранённый в браузере, при первом входе в новый аккаунт
+переносится в PostgreSQL автоматически. Старые серверные записи из Supabase (если они
+нужны) можно перенести отдельно по выгрузке таблиц `oge_checklist_progress` и
+`oge_test_results`.
 
 ## Проверки
 
 ```bash
 npm run lint
-npm run build
 npm run check:content
+npm run typecheck:api
+npm run build:api
+npm run build
 ```
 
 `check:content` (Node 22.18+ / 24+) проверяет оба предмета: уникальность id разделов и

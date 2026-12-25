@@ -30,6 +30,3 @@ export function storagePrefix(subjectId: SubjectId): string {
   return getSubject(subjectId).storagePrefix;
 }
 
-export function hasStoragePrefix(subjectId: SubjectId): boolean {
-  return storagePrefix(subjectId).length > 0;
-}

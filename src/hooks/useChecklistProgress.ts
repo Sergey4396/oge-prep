@@ -2,18 +2,22 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
-import { supabase } from "@/lib/supabase";
+import {
+  fetchChecklistItems,
+  removeChecklistItem,
+  saveChecklistItem,
+} from "@/lib/api";
+import { isApiConfigured } from "@/lib/apiClient";
 import { isConfidence, type ChecklistMarks, type Confidence } from "@/lib/checklist";
 import type { SubjectId } from "@/content/subject";
-import { hasStoragePrefix, localKey, storagePrefix } from "@/lib/subjectStorage";
+import { localKey, storagePrefix } from "@/lib/subjectStorage";
 
-// Гостям прогресс хранится в браузере; вошедшим — в таблице Supabase oge_checklist_progress
+// Гостям прогресс хранится в браузере; вошедшим — в API и PostgreSQL на Timeweb
 // (тогда он доступен на всех устройствах).
 //
 // Таблица общая для предметов. Чтобы предметы не пересекались, id пунктов истории
 // хранятся с префиксом «history:» (у обществознания префикс пустой — его данные уже в базе).
 // localStorage у каждого предмета свой: у обществознания — прежние ключи, у истории — новые.
-const TABLE = "oge_checklist_progress";
 const GUEST = "guest";
 
 function readLocalMarks(storageKey: string): ChecklistMarks {
@@ -108,35 +112,41 @@ export function useChecklistProgress(subjectId: SubjectId) {
       setMarks(local);
       setLoaded(true);
 
-      if (!supabase) {
+      if (!isApiConfigured) {
         return;
       }
-      const client = supabase;
 
-      let query = client
-        .from(TABLE)
-        .select("item_id, confidence")
-        .eq("user_id", user.id);
-      query = hasStoragePrefix(subjectId)
-        ? query.like("item_id", `${prefix}%`)
-        : query.not("item_id", "like", "%:%");
-      const { data, error } = await query;
-      if (cancelled) {
+      let items;
+      try {
+        items = await fetchChecklistItems();
+      } catch (err) {
+        if (!cancelled) {
+          console.error(
+            "Не удалось загрузить прогресс чек-листа:",
+            err instanceof Error ? err.message : String(err),
+          );
+        }
         return;
       }
-      if (error) {
-        console.error("Не удалось загрузить прогресс чек-листа:", error.message);
+      if (cancelled) {
         return;
       }
 
       const remote: ChecklistMarks = {};
-      for (const row of (data ?? []) as Array<{ item_id: string; confidence: number }>) {
+      for (const row of items) {
         if (!isConfidence(row.confidence)) {
           continue;
         }
-        const rawId = prefix ? row.item_id.slice(prefix.length) : row.item_id;
-        if (rawId) {
-          remote[rawId] = row.confidence;
+        if (prefix) {
+          if (!row.itemId.startsWith(prefix)) {
+            continue;
+          }
+          const rawId = row.itemId.slice(prefix.length);
+          if (rawId) {
+            remote[rawId] = row.confidence;
+          }
+        } else if (!row.itemId.includes(":") && row.itemId) {
+          remote[row.itemId] = row.confidence;
         }
       }
 
@@ -144,17 +154,17 @@ export function useChecklistProgress(subjectId: SubjectId) {
       const merged: ChecklistMarks = { ...local, ...remote };
       const toPush = Object.entries(local).filter(([itemId]) => remote[itemId] === undefined);
       if (toPush.length > 0) {
-        const { error: pushError } = await client.from(TABLE).upsert(
-          toPush.map(([itemId, confidence]) => ({
-            user_id: user.id,
-            item_id: `${prefix}${itemId}`,
-            confidence,
-            updated_at: new Date().toISOString(),
-          })),
-          { onConflict: "user_id,item_id" },
-        );
-        if (pushError) {
-          console.error("Не удалось перенести отметки в профиль:", pushError.message);
+        try {
+          await Promise.all(
+            toPush.map(([itemId, confidence]) =>
+              saveChecklistItem(`${prefix}${itemId}`, confidence),
+            ),
+          );
+        } catch (err) {
+          console.error(
+            "Не удалось перенести отметки в профиль:",
+            err instanceof Error ? err.message : String(err),
+          );
         }
       }
       if (cancelled) {
@@ -187,41 +197,25 @@ export function useChecklistProgress(subjectId: SubjectId) {
       setMarks(next);
       writeLocalMarks(storageKey, next);
 
-      if (!user || !supabase) {
+      if (!user || !isApiConfigured) {
         return;
       }
-      const client = supabase;
-      const userId = user.id;
       const remoteItemId = `${prefix}${itemId}`;
 
       if (confidence === null) {
-        void client
-          .from(TABLE)
-          .delete()
-          .eq("user_id", userId)
-          .eq("item_id", remoteItemId)
-          .then(({ error }) => {
-            if (error) {
-              console.error("Не удалось убрать отметку:", error.message);
-            }
-          });
+        void removeChecklistItem(remoteItemId).catch((err) => {
+          console.error(
+            "Не удалось убрать отметку:",
+            err instanceof Error ? err.message : String(err),
+          );
+        });
       } else {
-        void client
-          .from(TABLE)
-          .upsert(
-            {
-              user_id: userId,
-              item_id: remoteItemId,
-              confidence,
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: "user_id,item_id" },
-          )
-          .then(({ error }) => {
-            if (error) {
-              console.error("Не удалось сохранить отметку:", error.message);
-            }
-          });
+        void saveChecklistItem(remoteItemId, confidence).catch((err) => {
+          console.error(
+            "Не удалось сохранить отметку:",
+            err instanceof Error ? err.message : String(err),
+          );
+        });
       }
     },
     [user, storageKey, prefix],

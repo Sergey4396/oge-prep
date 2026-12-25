@@ -2,19 +2,23 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
+import {
+  fetchResults,
+  saveResult,
+  type ApiResult,
+  type ApiResultInput,
+} from "@/lib/api";
+import { isApiConfigured } from "@/lib/apiClient";
 import { newId } from "@/lib/ids";
-import { supabase } from "@/lib/supabase";
 import type { SubjectId } from "@/content/subject";
-import { hasStoragePrefix, localKey, storagePrefix } from "@/lib/subjectStorage";
+import { localKey, storagePrefix } from "@/lib/subjectStorage";
 
 // Результаты тренировок и пробных экзаменов. Гостям — localStorage,
-// вошедшим — таблица Supabase oge_test_results (та же учётная запись, что в eng app
-// и «Семейном бюджете»).
+// вошедшим — API и таблица oge_test_results в PostgreSQL на Timeweb.
 //
 // Предметы не пересекаются: у истории scope хранится с префиксом «history:»,
 // у обществознания — без префикса (прежние записи остаются совместимыми).
 // Гостевые результаты при входе переносятся в профиль.
-const TABLE = "oge_test_results";
 const GUEST = "guest";
 const MAX_LOCAL = 60;
 
@@ -38,19 +42,6 @@ export type TestResult = {
 export type NewTestResult = Omit<TestResult, "id" | "createdAt"> & {
   id?: string;
   createdAt?: string;
-};
-
-type RemoteRow = {
-  id: string;
-  kind: string;
-  scope: string;
-  title: string;
-  correct: number;
-  total: number;
-  points: number | null;
-  max_points: number | null;
-  details: Record<string, unknown> | null;
-  created_at: string;
 };
 
 function readLocalResults(storageKey: string): TestResult[] {
@@ -111,37 +102,36 @@ function mergeResults(local: TestResult[], remote: TestResult[]): TestResult[] {
   return [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-function rowToResult(row: RemoteRow, prefix: string): TestResult {
-  const rawScope = prefix && row.scope.startsWith(prefix) ? row.scope.slice(prefix.length) : row.scope;
+function apiResultToResult(row: ApiResult, prefix: string): TestResult {
+  const rawScope =
+    prefix && row.scope.startsWith(prefix) ? row.scope.slice(prefix.length) : row.scope;
   return {
     id: row.id,
-    kind: row.kind === "exam" ? "exam" : "practice",
+    kind: row.kind,
     scope: rawScope,
-    title: row.title ?? "",
-    correct: Number(row.correct) || 0,
-    total: Number(row.total) || 0,
-    points: typeof row.points === "number" ? row.points : undefined,
-    maxPoints: typeof row.max_points === "number" ? row.max_points : undefined,
-    details: row.details ?? undefined,
-    createdAt: row.created_at,
+    title: row.title,
+    correct: row.correct,
+    total: row.total,
+    points: row.points,
+    maxPoints: row.maxPoints,
+    details: row.details,
+    createdAt: row.createdAt,
   };
 }
 
-function resultToRow(result: TestResult, userId: string, prefix: string) {
-  const row: Record<string, unknown> = {
+function resultToPayload(result: TestResult, prefix: string): ApiResultInput {
+  return {
     id: result.id,
-    user_id: userId,
     kind: result.kind,
     scope: `${prefix}${result.scope}`,
     title: result.title,
     correct: result.correct,
     total: result.total,
-    points: result.points ?? null,
-    max_points: result.maxPoints ?? null,
+    points: result.points,
+    maxPoints: result.maxPoints,
     details: result.details ?? {},
-    created_at: result.createdAt,
+    createdAt: result.createdAt,
   };
-  return row;
 }
 
 export function useTestResults(subjectId: SubjectId) {
@@ -190,40 +180,41 @@ export function useTestResults(subjectId: SubjectId) {
       setResults(local);
       setLoaded(true);
 
-      if (!supabase) {
+      if (!isApiConfigured) {
         return;
       }
-      const client = supabase;
 
-      let query = client
-        .from(TABLE)
-        .select("id, kind, scope, title, correct, total, points, max_points, details, created_at")
-        .eq("user_id", user.id);
-      query = hasStoragePrefix(subjectId)
-        ? query.like("scope", `${prefix}%`)
-        : query.not("scope", "like", "%:%");
-      const { data, error } = await query
-        .order("created_at", { ascending: false })
-        .limit(MAX_LOCAL);
+      let rows: ApiResult[];
+      try {
+        rows = await fetchResults();
+      } catch (err) {
+        if (!cancelled) {
+          console.error(
+            "Не удалось загрузить результаты из профиля:",
+            err instanceof Error ? err.message : String(err),
+          );
+        }
+        return;
+      }
       if (cancelled) {
         return;
       }
-      if (error) {
-        console.error("Не удалось загрузить результаты из профиля:", error.message);
-        return;
-      }
 
-      const remote = ((data ?? []) as RemoteRow[]).map((row) => rowToResult(row, prefix));
+      const remote = rows
+        .filter((row) => (prefix ? row.scope.startsWith(prefix) : !row.scope.includes(":")))
+        .map((row) => apiResultToResult(row, prefix));
       const remoteIds = new Set(remote.map((item) => item.id));
 
       // Гостевые результаты, созданные до входа, переносим в профиль.
       const toPush = local.filter((item) => !remoteIds.has(item.id));
       if (toPush.length > 0) {
-        const { error: pushError } = await client
-          .from(TABLE)
-          .upsert(toPush.map((item) => resultToRow(item, user.id, prefix)), { onConflict: "id" });
-        if (pushError) {
-          console.error("Не удалось перенести результаты в профиль:", pushError.message);
+        try {
+          await Promise.all(toPush.map((item) => saveResult(resultToPayload(item, prefix))));
+        } catch (err) {
+          console.error(
+            "Не удалось перенести результаты в профиль:",
+            err instanceof Error ? err.message : String(err),
+          );
         }
       }
       if (cancelled) {
@@ -260,15 +251,13 @@ export function useTestResults(subjectId: SubjectId) {
       setResults(next);
       writeLocalResults(storageKey, next);
 
-      if (user && supabase) {
-        void supabase
-          .from(TABLE)
-          .upsert(resultToRow(result, user.id, prefix), { onConflict: "id" })
-          .then(({ error }) => {
-            if (error) {
-              console.error("Не удалось сохранить результат в профиль:", error.message);
-            }
-          });
+      if (user && isApiConfigured) {
+        void saveResult(resultToPayload(result, prefix)).catch((err) => {
+          console.error(
+            "Не удалось сохранить результат в профиль:",
+            err instanceof Error ? err.message : String(err),
+          );
+        });
       }
       return result.id;
     },
@@ -287,15 +276,13 @@ export function useTestResults(subjectId: SubjectId) {
       setResults(next);
       writeLocalResults(storageKey, next);
 
-      if (user && supabase) {
-        void supabase
-          .from(TABLE)
-          .upsert(resultToRow(updated, user.id, prefix), { onConflict: "id" })
-          .then(({ error }) => {
-            if (error) {
-              console.error("Не удалось обновить результат в профиле:", error.message);
-            }
-          });
+      if (user && isApiConfigured) {
+        void saveResult(resultToPayload(updated, prefix)).catch((err) => {
+          console.error(
+            "Не удалось обновить результат в профиле:",
+            err instanceof Error ? err.message : String(err),
+          );
+        });
       }
     },
     [user, storageKey, prefix],
